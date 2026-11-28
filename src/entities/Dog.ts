@@ -31,6 +31,9 @@ export class Dog extends Phaser.GameObjects.Container {
   private readonly hpBack: Phaser.GameObjects.Rectangle;
   private readonly hpFill: Phaser.GameObjects.Rectangle;
   private readonly hpTrail: Phaser.GameObjects.Rectangle;
+  /** Little stars circling the head while stunned. Created on first stun. */
+  private dizzyStars: Phaser.GameObjects.Image[] | null = null;
+  private stunMs = 0;
 
   private readonly laneY: number;
   private readonly stopX: number;
@@ -128,6 +131,33 @@ export class Dog extends Phaser.GameObjects.Container {
     if (this.hp <= 0) this.die(ctx);
   }
 
+  /** Dazed by the neighbor's roar: no running or biting for a moment. */
+  stun(ms: number): void {
+    if (!this.alive) return;
+    this.stunMs = Math.max(this.stunMs, ms);
+    this.biteT = -1;
+    if (!this.dizzyStars) {
+      this.dizzyStars = [0, 1, 2].map(() =>
+        this.scene.add.image(0, 0, FX.star).setTint(0xffe066).setScale(0.45).setBlendMode(Phaser.BlendModes.ADD),
+      );
+      this.add(this.dizzyStars);
+    }
+    for (const s of this.dizzyStars) s.setVisible(true);
+  }
+
+  /** Blasted by water (hose or sprinkler): optional damage and a slide backwards along the ground. */
+  soak(amount: number, pushSpeed: number, ctx: BattleContext): void {
+    if (!this.alive) return;
+    if (amount > 0) {
+      this.hp -= amount;
+      if (this.flashMs <= 0) this.flashMs = 40;
+    }
+    this.hop.vx = Math.min(this.hop.vx, -pushSpeed);
+    this.biteT = -1;
+    if (this.mode === 'attacking') this.mode = 'running';
+    if (this.hp <= 0) this.die(ctx);
+  }
+
   update(dtMs: number, ctx: BattleContext): void {
     const dt = dtMs / 1000;
     const frenzy = ctx.frenzyActive && this.alive;
@@ -143,6 +173,15 @@ export class Dog extends Phaser.GameObjects.Container {
     }
 
     this.updateHop(dt);
+
+    if (this.stunMs > 0 && this.alive) {
+      this.stunMs -= dtMs;
+      this.updateDizzy();
+      this.animate(dt, false);
+      this.updateHealthBar(dt);
+      this.setDepth(this.y);
+      return;
+    }
 
     switch (this.mode) {
       case 'spawning':
@@ -191,16 +230,34 @@ export class Dog extends Phaser.GameObjects.Container {
   }
 
   private updateHop(dt: number): void {
-    if (this.hop.y === 0 && this.hop.vy === 0) return;
-    this.hop.vy += 1400 * dt;
-    this.hop.y += this.hop.vy * dt;
+    const airborne = this.hop.y !== 0 || this.hop.vy !== 0;
+    if (!airborne && this.hop.vx === 0) return;
     this.x += this.hop.vx * dt;
-    this.hop.vx *= 1 - dt * 2;
-    if (this.hop.y >= 0) {
-      this.hop.y = 0;
-      this.hop.vy = 0;
-      this.hop.vx = 0;
+    if (airborne) {
+      this.hop.vy += 1400 * dt;
+      this.hop.y += this.hop.vy * dt;
+      this.hop.vx *= 1 - dt * 2;
+      if (this.hop.y >= 0) {
+        this.hop.y = 0;
+        this.hop.vy = 0;
+        this.hop.vx = 0;
+      }
+    } else {
+      // Sliding along wet grass after a hose blast.
+      this.hop.vx *= 1 - dt * 5;
+      if (Math.abs(this.hop.vx) < 8) this.hop.vx = 0;
     }
+  }
+
+  private updateDizzy(): void {
+    const stars = this.dizzyStars;
+    if (!stars) return;
+    const t = this.scene.time.now / 160;
+    const headY = this.bodyY - 52;
+    stars.forEach((s, i) => {
+      const a = t + (i * Math.PI * 2) / stars.length;
+      s.setPosition(this.bodyW * 0.3 + Math.cos(a) * 22, headY + Math.sin(a) * 7).setVisible(this.stunMs > 0);
+    });
   }
 
   private updateAttack(dtMs: number, ctx: BattleContext, frenzy: boolean): void {
@@ -227,12 +284,14 @@ export class Dog extends Phaser.GameObjects.Container {
   }
 
   private animate(dt: number, frenzy: boolean): void {
+    if (this.stunMs <= 0 && this.dizzyStars?.[0].visible) for (const s of this.dizzyStars) s.setVisible(false);
+    const stunned = this.stunMs > 0;
     const running = this.mode === 'running';
     const cheering = this.mode === 'cheering';
     const now = this.scene.time.now / 1000;
 
     // Legs: a gallop when running, a gentle shuffle otherwise.
-    const swing = running ? 0.75 : this.mode === 'attacking' ? 0.12 : 0;
+    const swing = stunned ? 0 : running ? 0.75 : this.mode === 'attacking' ? 0.12 : 0;
     const s = Math.sin(this.phase);
     const c = Math.cos(this.phase);
     this.legs[0].rotation = s * swing; // near front
@@ -257,6 +316,13 @@ export class Dog extends Phaser.GameObjects.Container {
       rigY = -Math.abs(Math.sin(this.phase)) * 26;
       headRot = -0.3;
       biting = Math.sin(this.phase * 2) > 0;
+    }
+    if (stunned) {
+      // Woozy sway, head lolling.
+      rigY = 0;
+      tilt = Math.sin(now * 5) * 0.1;
+      headRot = Math.sin(now * 5 + 1) * 0.22 + 0.1;
+      biting = false;
     }
     if (frenzy) {
       rigX += (Math.random() - 0.5) * 3;

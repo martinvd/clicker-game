@@ -34,6 +34,8 @@ export class Effects {
   private readonly ghosts: Emitter;
   private readonly hearts: Emitter;
   private readonly streaks: Emitter;
+  private readonly droplets: Emitter;
+  private readonly mist: Emitter;
   private readonly all: Emitter[] = [];
 
   private readonly textPool: Phaser.GameObjects.Text[] = [];
@@ -157,6 +159,21 @@ export class Effects {
       rotate: { onEmit: () => 0, onUpdate: (p) => Phaser.Math.RadToDeg(Math.atan2(p.velocityY, p.velocityX)) },
       blendMode: Phaser.BlendModes.ADD,
     });
+    this.droplets = add(FX.spark, {
+      speed: { min: 120, max: 420 },
+      lifespan: { min: 300, max: 650 },
+      scale: { start: 0.9, end: 0.2 },
+      alpha: { start: 0.95, end: 0 },
+      gravityY: 1100,
+      tint: [0x8fd8ff, 0xd8f4ff, 0x4dabf7, 0xffffff],
+    });
+    this.mist = add(FX.puff, {
+      speed: { min: 20, max: 90 },
+      lifespan: { min: 350, max: 700 },
+      scale: { start: 0.3, end: 0.9 },
+      alpha: { start: 0.45, end: 0 },
+      tint: [0xc8ecff, 0xffffff, 0x9fdcff],
+    });
   }
 
   set timeScale(v: number) {
@@ -210,6 +227,25 @@ export class Effects {
       this.stars.explode(3, x, y);
     }
     this.dust(x, y + 6, 4);
+  }
+
+  /** Water spraying off whatever the hose jet hits. `angle` is the jet's direction in degrees. */
+  waterSplash(x: number, y: number, angle: number, count = 3): void {
+    this.droplets.setEmitterAngle({ min: angle + 140, max: angle + 220 });
+    this.droplets.explode(count, x, y);
+    if (Math.random() < 0.5) this.mist.explode(1, x, y);
+  }
+
+  /** The roar's blast: stacked shock rings out of his mouth and a burst of streaks. */
+  roarBlast(x: number, y: number, radius: number): void {
+    const s = radius / 64;
+    for (let i = 0; i < 4; i++) {
+      this.scene.time.delayedCall(i * 110, () => this.ring(x, y, i % 2 ? 0xffffff : 0xffe9a8, 0.2, s * (1 - i * 0.12), 620, 0.75));
+    }
+    this.streaks.setParticleTint([0xffffff, 0xfff0c0]);
+    this.streaks.explode(22, x, y);
+    this.puffs.setParticleTint([0xffffff, 0xf0e6d0]);
+    this.puffs.explode(10, x, y);
   }
 
   shockwave(x: number, y: number, color: number): void {

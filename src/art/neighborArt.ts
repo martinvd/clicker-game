@@ -16,6 +16,10 @@ export const NEIGHBOR_PARTS = {
 export type NeighborPart = 'torso' | 'head' | 'headYell' | 'headScream' | 'arm' | 'leg';
 export const neighborKey = (level: number, part: NeighborPart) => `neighbor-${level}-${part}`;
 export const projectileKey = (kind: ProjectileKind) => `proj-${kind}`;
+/** The fire hose nozzle he grabs for his spray attack. Points down (+y) so it lines up with his arm. */
+export const HOSE_NOZZLE_KEY = 'prop-hose-nozzle';
+/** Lawn sprinkler: the whole thing (held), and base + spinning arm (on the lawn). */
+export const SPRINKLER_KEYS = { whole: 'prop-sprinkler', base: 'prop-sprinkler-base', arm: 'prop-sprinkler-arm' } as const;
 
 const OUTLINE = 'rgba(30,12,10,0.92)';
 
@@ -756,5 +760,50 @@ export function createProjectileTextures(scene: Phaser.Scene): void {
     c.fillStyle = radial(c, 28, 28, 0, 28, [[0, '#ffffff'], [0.2, '#fff3a0'], [0.45, '#ff9a1a'], [0.75, 'rgba(255,40,0,0.6)'], [1, 'rgba(255,0,0,0)']]);
     ellipse(c, 28, 28, 28, 28);
     c.fill();
+  });
+  // Brass nozzle: grip on top, cone tip at the bottom.
+  makeTexture(scene, HOSE_NOZZLE_KEY, 30, 64, (c) => {
+    outlined(c, [
+      () => {
+        c.beginPath();
+        c.roundRect(7, 0, 16, 22, 5);
+      },
+      () => poly(c, [[5, 20], [25, 20], [20, 56], [10, 56]]),
+      () => {
+        c.beginPath();
+        c.roundRect(8, 54, 14, 8, 3);
+      },
+    ], linear(c, 4, 0, 26, 0, [[0, '#a8741a'], [0.4, '#ffe08a'], [1, '#8a5a10']]), OUTLINE, 2);
+    c.fillStyle = '#d63a2a';
+    c.fillRect(7, 6, 16, 8);
+    c.fillStyle = 'rgba(255,255,255,0.55)';
+    c.fillRect(11, 24, 3, 26);
+  });
+  const drawSprinklerBase = (c: CanvasRenderingContext2D, ox: number, oy: number) => {
+    outlined(c, [
+      () => ellipse(c, ox + 26, oy + 30, 24, 8),
+      () => poly(c, [[ox + 14, oy + 30], [ox + 38, oy + 30], [ox + 31, oy + 8], [ox + 21, oy + 8]]),
+    ], linear(c, 0, oy + 8, 0, oy + 38, [[0, '#5fd35a'], [1, '#1f7a2a']]), OUTLINE, 2);
+    c.fillStyle = '#ffd43b';
+    ellipse(c, ox + 26, oy + 8, 6, 4);
+    c.fill();
+  };
+  const drawSprinklerArm = (c: CanvasRenderingContext2D, ox: number, oy: number) => {
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(ox + 2, oy + 3, 52, 8, 4);
+    }], linear(c, 0, oy + 3, 0, oy + 11, [[0, '#ffe066'], [1, '#e8a400']]), OUTLINE, 2);
+    c.fillStyle = '#2a6fd8';
+    for (const x of [ox + 5, ox + 47]) {
+      c.beginPath();
+      c.roundRect(x, oy, 5, 14, 2);
+      c.fill();
+    }
+  };
+  makeTexture(scene, SPRINKLER_KEYS.base, 52, 40, (c) => drawSprinklerBase(c, 0, 0));
+  makeTexture(scene, SPRINKLER_KEYS.arm, 56, 14, (c) => drawSprinklerArm(c, 0, 0));
+  makeTexture(scene, SPRINKLER_KEYS.whole, 56, 50, (c) => {
+    drawSprinklerBase(c, 2, 10);
+    drawSprinklerArm(c, 0, 12);
   });
 }

@@ -25,6 +25,23 @@ export interface NeighborStats {
   /** Time between flailing swings while raging. */
   rageSwingIntervalMs: number;
   rageSwingDamage: number;
+  /** Roar (brul): dogs near him are dazed and stand still for a moment. */
+  roarIntervalMs: number;
+  roarStunMs: number;
+  roarRadius: number;
+  /** Fire hose (brandslang): a sweeping jet that sprays the dogs it hits backwards. */
+  hoseIntervalMs: number;
+  hoseDurationMs: number;
+  hoseDps: number;
+  hosePushSpeed: number;
+  /** Half the opening angle of the spray cone, in radians. */
+  hoseConeHalfAngle: number;
+  hoseRange: number;
+  /** Sprinkler (sproeier): no damage, just keeps dogs around it pushed back. */
+  sprinklerIntervalMs: number;
+  sprinklerDurationMs: number;
+  sprinklerRadius: number;
+  sprinklerPushSpeed: number;
   scale: number;
 }
 
@@ -69,6 +86,19 @@ export function neighborStats(level: number): NeighborStats {
     rageDurationMs: Math.min(6500, 4000 + 200 * n),
     rageSwingIntervalMs: Math.max(240, 420 - 15 * n),
     rageSwingDamage: Math.round(throwDamage * 1.2),
+    roarIntervalMs: Math.max(7000, 14000 - 400 * n),
+    roarStunMs: Math.min(3000, 1500 + 100 * n),
+    roarRadius: Math.min(560, 420 + 8 * n),
+    hoseIntervalMs: Math.max(8000, 16000 - 400 * n),
+    hoseDurationMs: Math.min(3600, 2200 + 80 * n),
+    hoseDps: throwDamage * 1.5,
+    hosePushSpeed: Math.min(380, 240 + 8 * n),
+    hoseConeHalfAngle: Math.min(0.3, 0.2 + 0.005 * n),
+    hoseRange: 780,
+    sprinklerIntervalMs: Math.max(9000, 18000 - 400 * n),
+    sprinklerDurationMs: Math.min(7000, 4500 + 120 * n),
+    sprinklerRadius: Math.min(300, 220 + 4 * n),
+    sprinklerPushSpeed: Math.min(460, 340 + 6 * n),
     scale: Math.min(1.35, 0.92 + 0.025 * n),
   };
 }
