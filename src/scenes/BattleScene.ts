@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { createDogTextures, dogKey } from '../art/dogArt';
+import { artScale } from '../art/canvas';
 import { FX } from '../art/fxArt';
+import { projectileKey } from '../art/neighborArt';
 import { SCENERY } from '../art/sceneryArt';
 import { BREEDS } from '../config/breeds';
 import { GAME_HEIGHT, GAME_WIDTH, KENNEL_SLOTS, LAWN, NEIGHBOR_POS, PANEL_TOP } from '../config/layout';
@@ -16,6 +18,9 @@ import { DEBUG, exposeForDev } from '../debug';
 import { DEPTH, Effects } from '../fx/Effects';
 import type { BattleContext } from '../systems/BattleContext';
 import { FrenzySystem } from '../systems/FrenzySystem';
+
+/** How long a thrown brick keeps lying on the lawn. */
+const BRICK_LINGER_MS = 6000;
 
 /** Bones earned per point of damage dealt, before Bone Hoarder. */
 const BONES_PER_DAMAGE = 0.5;
@@ -94,9 +99,12 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   throwAt(fromX: number, fromY: number, target: Dog): void {
     const n = this.neighbor;
     if (!n) return;
-    const lead = target.isEngaged ? 0 : 40;
-    const to = new Phaser.Math.Vector2(target.x + lead + Phaser.Math.Between(-10, 10), target.y - 16);
-    this.projectiles.push(new Projectile(this, new Phaser.Math.Vector2(fromX, fromY), to, n.stats.projectile, n.stats.throwDamage));
+    // Bricks are aimed: no scatter, and only a small lead because they fly so fast.
+    const brick = n.stats.projectile === 'brick';
+    const lead = target.isEngaged ? 0 : brick ? 20 : 40;
+    const scatter = brick ? 0 : Phaser.Math.Between(-10, 10);
+    const to = new Phaser.Math.Vector2(target.x + lead + scatter, target.y - 16);
+    this.projectiles.push(new Projectile(this, new Phaser.Math.Vector2(fromX, fromY), to, n.stats.projectile, n.stats.projectileDamage));
   }
 
   // ---------- loop ----------
@@ -147,17 +155,36 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.projectiles = this.projectiles.filter((p) => {
       if (!p.step(s)) return true;
       const fiery = p.kind === 'fireball';
+      const brick = p.kind === 'brick';
       const radius = fiery ? 80 : 52;
       for (const dog of this.dogs) {
         if (!dog.alive) continue;
         const dx = dog.x - p.to.x;
         const dy = (dog.y - p.to.y - 16) * 1.8;
-        if (dx * dx + dy * dy < radius * radius) dog.takeDamage(p.damage, this);
+        if (dx * dx + dy * dy < radius * radius) {
+          if (brick) dog.takeDamage(p.damage, this, 180, 0.6);
+          else dog.takeDamage(p.damage, this);
+        }
       }
-      this.fx.projectileImpact(p.x, p.y, fiery);
+      if (brick) {
+        this.fx.brickImpact(p.x, p.y);
+        this.cameras.main.shake(110, 0.005);
+        this.dropBrick(p.x, p.y + 16, p.rotation);
+      } else {
+        this.fx.projectileImpact(p.x, p.y, fiery);
+      }
       p.destroy();
       return false;
     });
+  }
+
+  /** A thrown brick stays on the lawn for a while after it lands, then fades away. */
+  private dropBrick(x: number, y: number, rotation: number): void {
+    const flat = Math.round(rotation / Math.PI) * Math.PI + Phaser.Math.FloatBetween(-0.25, 0.25);
+    const brick = this.add.image(x, y, projectileKey('brick')).setScale(artScale(1.1)).setOrigin(0.5, 0.8).setRotation(flat).setDepth(y - 1);
+    // A short bounce and roll before it settles.
+    this.tweens.add({ targets: brick, y: y - 14, x: x - 14, duration: 110, yoyo: true, ease: 'Quad.easeOut' });
+    this.tweens.add({ targets: brick, alpha: 0, delay: BRICK_LINGER_MS, duration: 600, onComplete: () => brick.destroy() });
   }
 
   private releaseLitter(kennel: Kennel): void {

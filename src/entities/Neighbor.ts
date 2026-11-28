@@ -797,6 +797,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
   /** Wind up over the shoulder, whip forward, release, recover. */
   private updateThrow(dtMs: number, ctx: BattleContext): void {
+    if (this.stats.projectile === 'brick') {
+      this.updateHardThrow(dtMs, ctx);
+      return;
+    }
     const t = (this.actionT += dtMs / 720);
     const WIND = 0.45, SWING = 0.62;
     let angle: number;
@@ -817,6 +821,54 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (t >= 1) {
       this.mode = 'idle';
       this.armFront.rotation = 0;
+    }
+  }
+
+  /**
+   * Bricks get a fastball: he leans back with the brick high behind his head, eyes on one dog,
+   * then steps in and whips it flat and hard straight at it.
+   */
+  private updateHardThrow(dtMs: number, ctx: BattleContext): void {
+    const t = (this.actionT += dtMs / 640);
+    const WIND = 0.42, SWING = 0.56;
+    let angle: number;
+    let lean: number;
+    if (t < WIND) {
+      const k = Phaser.Math.Easing.Cubic.Out(t / WIND);
+      angle = k * -3.05;
+      lean = k * 0.1;
+    } else if (t < SWING) {
+      const k = Phaser.Math.Easing.Cubic.In((t - WIND) / (SWING - WIND));
+      angle = -3.05 + k * 4.55;
+      lean = 0.1 - k * 0.26;
+    } else {
+      const k = Phaser.Math.Easing.Cubic.Out((t - SWING) / (1 - SWING));
+      angle = 1.5 * (1 - k);
+      lean = -0.16 * (1 - k);
+    }
+    this.armFront.rotation = angle;
+    this.armBack.rotation = -angle * 0.25;
+    this.rig.rotation = lean;
+    // Step into the throw with the front leg.
+    this.legs[0].rotation = t > WIND ? -0.22 * Math.sin(Math.min(1, (t - WIND) / (1 - WIND)) * Math.PI) : 0;
+    if (t > WIND - 0.1 && t < WIND) this.yellMs = Math.max(this.yellMs, 80);
+
+    if (!this.released && t >= SWING - 0.02) {
+      this.released = true;
+      this.held.setVisible(false);
+      this.yellMs = 300;
+      const hand = this.handWorld();
+      ctx.fx.ring(hand.x, hand.y, 0xffffff, 0.15, 0.9, 180);
+      this.scene.cameras.main.shake(90, 0.004);
+      const targets = pickTargets(ctx.dogs, this.stats.throwsPerVolley);
+      for (const target of targets) ctx.throwAt(hand.x, hand.y, target);
+      if (Math.random() < this.stats.quickThrowChance) this.throwTimer = this.stats.throwIntervalMs * 0.5;
+    }
+    if (t >= 1) {
+      this.mode = 'idle';
+      this.armFront.rotation = this.armBack.rotation = 0;
+      this.rig.setRotation(0);
+      this.legs[0].rotation = 0;
     }
   }
 
@@ -890,7 +942,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
       }
     }
     // Legs plant firmly; a little stance shift while busy.
-    if (!raging) {
+    const steppingIn = this.mode === 'throwing' && this.stats.projectile === 'brick';
+    if (!raging && !steppingIn) {
       this.legs[0].rotation = busy ? -0.08 : 0;
       this.legs[1].rotation = busy ? 0.06 : 0;
     }
