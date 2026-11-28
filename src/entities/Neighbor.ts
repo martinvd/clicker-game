@@ -7,8 +7,9 @@ import { LAWN, MELEE_LINE_X } from '../config/layout';
 import { neighborLook, neighborStats, type NeighborLook, type NeighborStats } from '../config/neighbor';
 import type { BattleContext } from '../systems/BattleContext';
 import type { Dog } from './Dog';
+import { PizzaDelivery } from './PizzaDelivery';
 
-type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'healing' | 'grilling' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
+type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'healing' | 'grilling' | 'pizza' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
 
 /** Rig anchor points, in logical pixels relative to his feet. */
 const RIG = {
@@ -30,6 +31,7 @@ const HOSE_RECOVER_MS = 350;
 /** Picking up the first-aid kit his wife threw, and eating a sausage off the barbecue. */
 const PICKUP_MS = 1300;
 const GRILL_MS = 2600;
+const PIZZA_EAT_MS = 1900;
 const KIT_FLIGHT_MS = 700;
 const DECOY_FLIGHT_MS = 800;
 /** A dog this close to the kit for this long snatches it. */
@@ -110,6 +112,13 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private plasters = 0;
   private grillFlared = false;
   private grillHealed = 0;
+  private pizzaTimer: number;
+  private pizza: PizzaDelivery | null = null;
+  private pizzaEatTimer = 0;
+  private pizzaHealed = 0;
+  private pizzaGrabbed = false;
+  /** Set when a dog steals from him: he stamps as soon as he is free. */
+  private stampQueued = false;
   private hasBat = false;
   private batTimer: number;
   private batAttacksLeft = 0;
@@ -145,6 +154,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.wifeTimer = this.stats.wifeIntervalMs * 0.3;
     this.bbqTimer = this.stats.bbqIntervalMs * 0.4;
     this.batTimer = this.stats.batIntervalMs * 0.5;
+    this.pizzaTimer = this.stats.pizzaIntervalMs * 0.5;
     this.homeX = x;
     this.homeY = y;
 
@@ -231,6 +241,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
   /** Fall over and blow up. Calls back once he has left the stage. */
   die(ctx: BattleContext, onGone: () => void): void {
     this.mode = 'dying';
+    this.stampQueued = false;
     this.rage = 0;
     this.head.setScale(artScale());
     this.yellMs = 99_999;
@@ -285,7 +296,9 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
     if (this.mode === 'idle' && !ctx.intermission) {
       if (this.rage >= 1) this.startRage(ctx);
+      else if (this.stampQueued) this.startStamp();
       else if (this.kit?.state === 'lying') this.startPickup();
+      else if (this.pizza?.ready && this.pizzaEatTimer <= 0 && !this.hasBat) this.startPizzaSlice();
       else this.think(dtMs, ctx);
     }
     if (this.mode === 'throwing') this.updateThrow(dtMs, ctx);
@@ -294,11 +307,13 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.mode === 'hosing') this.updateHose(dtMs, ctx);
     if (this.mode === 'healing') this.updatePickup(dtMs, ctx);
     if (this.mode === 'grilling') this.updateGrill(dtMs, ctx);
+    if (this.mode === 'pizza') this.updatePizzaSlice(dtMs, ctx);
     if (this.mode === 'shedTrip') this.updateShedTrip(dtMs, ctx);
     if (this.mode === 'batting') this.updateBatting(dtMs, ctx);
     if (this.alive) {
       this.updateKit(dtMs, ctx);
       this.updateDecoys(dtMs);
+      this.updatePizza(dtMs, ctx);
     }
     if (this.mode === 'raging') this.updateRage(dtMs, ctx);
     this.reportRage(ctx);
@@ -313,7 +328,15 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.hoseTimer -= dtMs;
     this.wifeTimer -= dtMs;
     this.bbqTimer -= dtMs;
+    this.pizzaTimer -= dtMs;
     const health = this.hp / this.stats.maxHp;
+    // The pizza courier also comes by without interrupting him.
+    if (this.pizzaTimer <= 0 && health < this.stats.pizzaHpThreshold && !this.pizza) {
+      this.pizzaTimer = this.stats.pizzaIntervalMs;
+      const spot = new Phaser.Math.Vector2(this.homeX - 170 * this.stats.scale, this.homeY + 14);
+      this.pizza = new PizzaDelivery(this.scene, spot, this.stats.pizzaSlices);
+      this.pizzaEatTimer = 0;
+    }
     // His wife helps without interrupting him.
     if (this.wifeTimer <= 0 && health < this.stats.wifeHpThreshold && !this.kit && ctx.yard.wifeAvailable) {
       this.wifeTimer = this.stats.wifeIntervalMs;
@@ -355,10 +378,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
     const biters = ctx.dogs.filter((d) => d.alive && d.isEngaged).length;
     if (this.slamTimer <= 0 && biters >= 3) {
-      this.mode = 'slamming';
-      this.actionT = 0;
-      this.released = false;
-      this.slamTimer = this.stats.slamIntervalMs;
+      this.startStamp();
       return;
     }
     if (this.throwTimer <= 0 && ctx.dogs.some((d) => d.alive)) {
@@ -502,10 +522,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const sprayEnd = HOSE_WINDUP_MS + this.stats.hoseDurationMs;
     const spraying = this.hoseMs >= HOSE_WINDUP_MS && this.hoseMs < sprayEnd;
 
-    // Re-aim when the target is gone or has been sprayed out of reach.
-    if (!this.hoseTarget?.alive || this.hoseTarget.x < this.x - this.stats.hoseRange * 0.95) {
-      this.hoseTarget = pickHoseTarget(ctx.dogs, this.x);
-    }
+    // Keep aiming at whichever dog is at the front right now (the aim itself eases over).
+    this.hoseTarget = pickHoseTarget(ctx.dogs, this.x) ?? this.hoseTarget;
     const sx = this.x + RIG.shoulderFront.x * this.scaleX;
     const sy = this.y + RIG.shoulderFront.y * this.scaleY;
     let desired = this.hoseAim;
@@ -905,6 +923,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     ctx.fx.sparkle(thief.x, thief.y - 40, 0xffe066, 10);
     this.yellMs = 900;
     this.rage = Math.min(1, this.rage + this.stats.batStealRage);
+    this.stampQueued = true;
     this.flashMs = 120;
   }
 
@@ -1094,7 +1113,108 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
   }
 
+  // ---------- pizza ----------
+
+  private updatePizza(dtMs: number, ctx: BattleContext): void {
+    this.pizzaEatTimer -= dtMs;
+    const pizza = this.pizza;
+    if (!pizza) return;
+    const thief = pizza.update(dtMs, ctx, this.stats.pizzaMunchMs);
+    if (thief) {
+      this.yellMs = 800;
+      ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 330 * this.scaleY, 'MIJN PIZZA!!', '#ff4040', 28, true);
+      this.stampQueued = true;
+      // Mid-bite he drops what he is doing and stamps straight away.
+      if (this.mode === 'pizza') {
+        this.endPizzaSlice();
+        this.startStamp();
+      }
+    }
+    if (pizza.done) {
+      pizza.destroy();
+      this.pizza = null;
+    }
+  }
+
+  private startPizzaSlice(): void {
+    this.mode = 'pizza';
+    this.actionT = 0;
+    this.pizzaHealed = 0;
+    this.pizzaGrabbed = false;
+  }
+
+  /** Bend down to the box, grab a slice, and wolf it down. */
+  private updatePizzaSlice(dtMs: number, ctx: BattleContext): void {
+    const t = (this.actionT += dtMs / PIZZA_EAT_MS);
+    const BEND = 0.28, LIFT = 0.45, EAT_END = 0.9;
+    const EAT_ARM = 2.6;
+    if (!this.pizzaGrabbed && t >= BEND) {
+      this.pizzaGrabbed = true;
+      const slice = this.pizza?.takeSlice();
+      if (slice) {
+        slice.destroy();
+        this.held.setTexture(YARD.slice).setScale(artScale(2.4)).setRotation(Math.PI).setVisible(true);
+      } else {
+        // The dogs got the last one first: straighten up again.
+        this.actionT = 1 - t;
+      }
+    }
+    const got = this.held.visible && this.held.texture.key === YARD.slice;
+    if (t < BEND || !got) {
+      const k = Math.sin(Math.min(1, this.actionT) * Math.PI);
+      this.rig.rotation = -0.32 * k;
+      this.armFront.rotation = 0.55 * k;
+    } else if (t < LIFT) {
+      const k = (t - BEND) / (LIFT - BEND);
+      this.rig.rotation = -0.32 * (1 - k);
+      this.armFront.rotation = 0.55 + (EAT_ARM - 0.55) * Phaser.Math.Easing.Quadratic.Out(k);
+      this.armFront.scaleY = artScale(1 - 0.5 * k);
+    } else if (t < EAT_END) {
+      this.rig.rotation = 0;
+      this.armFront.rotation = EAT_ARM + Math.sin(this.time * 18) * 0.06;
+      this.armFront.scaleY = artScale(0.5);
+      this.yellMs = Math.sin(this.time * 18) > 0 ? 40 : 0;
+      const share = dtMs / PIZZA_EAT_MS / (EAT_END - LIFT);
+      const portion = this.stats.maxHp * this.stats.pizzaSliceHealFrac * share;
+      this.pizzaHealed += portion;
+      this.heal(portion, ctx, false);
+      this.held.scaleX = artScale(2.4 * Math.max(0.25, 1 - (t - LIFT) / (EAT_END - LIFT)));
+      if (Math.random() < dtMs / 120) ctx.fx.dust(this.x + RIG.mouth.x * this.scaleX, this.y + RIG.mouth.y * this.scaleY + 10, 1);
+    } else {
+      const k = Math.max(0, 1 - (t - EAT_END) / (1 - EAT_END));
+      this.armFront.rotation = EAT_ARM * k;
+      this.armFront.scaleY = artScale(1 - 0.5 * k);
+      this.held.setVisible(false);
+    }
+    if (t >= EAT_END && this.pizzaHealed > 0) {
+      ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(this.pizzaHealed)));
+      ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 380 * this.scaleY, Phaser.Utils.Array.GetRandom(PIZZA_WORDS), '#ffb02e', 24, true);
+      this.pizzaHealed = 0;
+    }
+    if (this.actionT >= 1) this.endPizzaSlice();
+  }
+
+  private endPizzaSlice(): void {
+    this.mode = 'idle';
+    this.pizzaEatTimer = this.stats.pizzaEatIntervalMs;
+    this.held.setTexture(projectileKey(this.stats.projectile)).setScale(artScale(1.1)).setRotation(0).setVisible(false);
+    this.rig.setRotation(0);
+    this.armFront.rotation = this.armBack.rotation = 0;
+    this.armFront.scaleY = artScale();
+  }
+
+  /** The stamp: jump and slam the ground. Also what he does right after a dog steals from him. */
+  private startStamp(): void {
+    this.stampQueued = false;
+    this.mode = 'slamming';
+    this.actionT = 0;
+    this.released = false;
+    this.slamTimer = this.stats.slamIntervalMs;
+  }
+
   private clearYardProps(): void {
+    this.pizza?.destroy();
+    this.pizza = null;
     this.kit?.img.destroy();
     this.kit = null;
     for (const d of this.decoys) d.img.destroy();
@@ -1212,7 +1332,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
       ctx.fx.shockwave(this.x - 80, this.y, this.look.outfit >= 5 ? 0xff6a00 : 0xffd23f);
       this.scene.cameras.main.shake(260, 0.01);
       for (const dog of ctx.dogs) {
-        if (dog.alive && dog.x > MELEE_LINE_X - 180) dog.takeDamage(this.stats.slamDamage, ctx, 240 + Math.random() * 160);
+        // A dog running off with his stuff is already out of reach.
+        if (dog.alive && !dog.isLured && dog.x > MELEE_LINE_X - 180) dog.takeDamage(this.stats.slamDamage, ctx, 240 + Math.random() * 160);
       }
     }
     if (t >= 1) {
@@ -1309,20 +1430,17 @@ export class Neighbor extends Phaser.GameObjects.Container {
   }
 }
 
+/** What he says after a slice of pizza. */
+const PIZZA_WORDS = ['MMMM, PIZZA!', 'NOG EEN PUNTJE!', 'SMULLEN!'];
+
 /** What he screams during a fit of rage (woede). Kept family friendly. */
 const SHOUTS = ['GRAAAAH!', 'WEG!!', 'MIJN GAZON!', 'AAARGH!', 'FOEI!', 'STOUTE HONDEN!', 'GRRRR!'];
 
-/** Aim the hose where the pack is thickest: the dog with the most others around it, within reach. */
+/** Aim the hose at the front line: the dog closest to him, within reach. */
 function pickHoseTarget(dogs: readonly Dog[], fromX: number): Dog | null {
-  const alive = dogs.filter((d) => d.alive && d.x > fromX - 760);
   let best: Dog | null = null;
-  let bestScore = -1;
-  for (const d of alive) {
-    const score = alive.filter((o) => Math.abs(o.x - d.x) < 140).length + Math.random() * 0.5;
-    if (score > bestScore) {
-      bestScore = score;
-      best = d;
-    }
+  for (const d of dogs) {
+    if (d.alive && d.x > fromX - 760 && (!best || d.x > best.x)) best = d;
   }
   return best;
 }

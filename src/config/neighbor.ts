@@ -51,6 +51,15 @@ export interface NeighborStats {
   /** Share of the dogs that run after the lure sausage. */
   bbqLureShare: number;
   bbqMunchMs: number;
+  /** Pizza delivery: a courier brings a pizza, he eats it slice by slice. Dogs can steal slices. */
+  pizzaIntervalMs: number;
+  pizzaHpThreshold: number;
+  pizzaSlices: number;
+  pizzaSliceHealFrac: number;
+  /** Pause between two slices. */
+  pizzaEatIntervalMs: number;
+  /** How long a dog takes to eat a stolen slice. */
+  pizzaMunchMs: number;
   /** Baseball bat: fetched from the shed, used for a number of melee attacks, then put back. */
   batIntervalMs: number;
   batAttacks: number;
@@ -128,6 +137,12 @@ export function neighborStats(level: number): NeighborStats {
     bbqHpThreshold: 0.85,
     bbqLureShare: Math.min(0.6, 0.35 + 0.015 * n),
     bbqMunchMs: Math.min(3500, 2000 + 80 * n),
+    pizzaIntervalMs: Math.max(15000, 28000 - 800 * n),
+    pizzaHpThreshold: 0.8,
+    pizzaSlices: 6,
+    pizzaSliceHealFrac: Math.min(0.06, 0.03 + 0.002 * n),
+    pizzaEatIntervalMs: Math.max(700, 1500 - 50 * n),
+    pizzaMunchMs: 2400,
     batIntervalMs: Math.max(22000, 34000 - 600 * n),
     batAttacks: 4 + Math.floor(n / 3),
     batAttackIntervalMs: Math.max(700, 1300 - 30 * n),

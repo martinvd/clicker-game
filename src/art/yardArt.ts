@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ellipse, linear, makeTexture, outlined, poly, radial } from './canvas';
+import { ellipse, linear, makeTexture, outlined, poly, radial, roundRect } from './canvas';
 
 /**
  * Props from the neighbor's yard that help him get his health back:
@@ -14,7 +14,16 @@ export const YARD = {
   shed: 'yard-shed',
   shedDoor: 'yard-shed-door',
   bat: 'yard-bat',
+  courier: 'yard-courier',
+  pizzaBoxClosed: 'yard-pizza-closed',
+  pizzaBox: 'yard-pizza-box',
+  slice: 'yard-pizza-slice',
 } as const;
+
+/** Where a slice's tip sits in the slice texture, as an origin, so slices can be fanned around the pizza's centre. */
+export const SLICE_ORIGIN = { x: 0.5, y: 0.94 };
+/** Where the pizza's centre sits on the open box texture (logical px). */
+export const PIZZA_CENTER = { x: 50, y: 46 };
 
 /** Where the shed's doorway sits inside the shed texture (logical px), so the door can be placed on it. */
 export const SHED_DOORWAY = { x: 14, y: 96, w: 50, h: 150 };
@@ -24,6 +33,7 @@ const OUTLINE = 'rgba(30,12,10,0.92)';
 
 export function createYardTextures(scene: Phaser.Scene): void {
   createShedTextures(scene);
+  createPizzaTextures(scene);
   // The neighbor's wife: curlers, cat-eye glasses, flowery dressing gown, waving a plaster.
   makeTexture(scene, YARD.wife, 96, 92, (c) => {
     // Gown and shoulders.
@@ -350,4 +360,123 @@ function drawSausage(c: CanvasRenderingContext2D): void {
   }
   c.fillStyle = 'rgba(255,255,255,0.35)';
   c.fillRect(-12, -3, 18, 2);
+}
+
+/** The pizza delivery: the courier, the closed box he carries, the open box on the lawn and one slice. */
+export function createPizzaTextures(scene: Phaser.Scene): void {
+  // Courier, walking to the left: red cap and polo, navy trousers, arms forward to carry the box.
+  makeTexture(scene, YARD.courier, 70, 132, (c) => {
+    // Legs and shoes.
+    outlined(c, [
+      () => roundRect(c, 24, 84, 11, 40, 4),
+      () => roundRect(c, 38, 84, 11, 40, 4),
+    ], linear(c, 0, 84, 0, 124, [[0, '#2b3557'], [1, '#1b2240']]), OUTLINE, 2);
+    outlined(c, [
+      () => roundRect(c, 16, 120, 20, 9, 4),
+      () => roundRect(c, 32, 120, 20, 9, 4),
+    ], '#f4f4f4', OUTLINE, 2);
+    // Polo shirt.
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(18, 44, 36, 46, [12, 12, 6, 6]);
+    }], linear(c, 0, 44, 0, 90, [[0, '#ee3b3b'], [1, '#b81f24']]), OUTLINE, 2.5);
+    c.fillStyle = '#ffffff';
+    poly(c, [[30, 45], [36, 52], [42, 45]]);
+    c.fill();
+    // Name badge.
+    c.fillStyle = '#ffe066';
+    c.fillRect(40, 56, 8, 5);
+    // Arm reaching forward (he carries the box in front of him).
+    outlined(c, [() => {
+      c.beginPath();
+      c.moveTo(26, 52);
+      c.lineTo(8, 66);
+      c.lineTo(12, 72);
+      c.lineTo(32, 60);
+      c.closePath();
+    }], '#d92c30', OUTLINE, 2);
+    c.fillStyle = '#f0c29a';
+    ellipse(c, 8, 70, 5, 5);
+    c.fill();
+    // Head.
+    outlined(c, [() => ellipse(c, 34, 28, 14, 15)], radial(c, 30, 24, 2, 16, [[0, '#f6d1ae'], [1, '#e2a984']]), OUTLINE, 2.5);
+    c.fillStyle = '#2a1a12';
+    ellipse(c, 26, 28, 2, 2.6);
+    c.fill();
+    // Big friendly smile.
+    c.strokeStyle = '#7a2e22';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(26, 34, 6, 0.3, 1.9);
+    c.stroke();
+    // Cap with its brim to the front (left).
+    outlined(c, [() => {
+      c.beginPath();
+      c.arc(35, 22, 14, Math.PI, 0);
+      c.closePath();
+    }, () => roundRect(c, 10, 18, 22, 5, 2)], '#e53030', OUTLINE, 2);
+    // Little pizza badge on the cap.
+    c.fillStyle = '#ffd35a';
+    ellipse(c, 37, 14, 4, 4);
+    c.fill();
+    c.fillStyle = '#c8322e';
+    ellipse(c, 36, 13, 1.2, 1.2);
+    c.fill();
+    ellipse(c, 38.5, 15.5, 1.2, 1.2);
+    c.fill();
+  });
+
+  // The closed box he carries, seen from the side.
+  makeTexture(scene, YARD.pizzaBoxClosed, 64, 16, (c) => {
+    outlined(c, [() => roundRect(c, 2, 2, 60, 12, 2)], linear(c, 0, 2, 0, 14, [[0, '#e9c48d'], [1, '#c9975a']]), OUTLINE, 2);
+    c.fillStyle = '#d33';
+    c.fillRect(22, 5, 20, 6);
+    c.fillStyle = '#fff';
+    c.font = 'bold 5px sans-serif';
+    c.textAlign = 'center';
+    c.fillText('PIZZA', 32, 9.8);
+  });
+
+  // The open box on the lawn: lid standing up at the back, the tray in front (slices go on top).
+  makeTexture(scene, YARD.pizzaBox, 100, 66, (c) => {
+    // Lid.
+    outlined(c, [() => poly(c, [[14, 4], [86, 4], [92, 34], [8, 34]])], linear(c, 0, 4, 0, 34, [[0, '#f0cf9c'], [1, '#d7a96b']]), OUTLINE, 2);
+    c.fillStyle = '#d33';
+    c.beginPath();
+    c.arc(50, 18, 9, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#fff';
+    c.font = 'bold 7px sans-serif';
+    c.textAlign = 'center';
+    c.fillText('PIZZA', 50, 20.5);
+    // Tray.
+    outlined(c, [() => poly(c, [[8, 32], [92, 32], [98, 62], [2, 62]])], linear(c, 0, 32, 0, 62, [[0, '#e2b77d'], [1, '#c48f52']]), OUTLINE, 2);
+    c.fillStyle = 'rgba(120,70,20,0.25)';
+    ellipse(c, PIZZA_CENTER.x, PIZZA_CENTER.y + 1, 36, 12);
+    c.fill();
+  });
+
+  // One slice, tip at the bottom: crust at the top, cheese and pepperoni.
+  makeTexture(scene, YARD.slice, 32, 32, (c) => {
+    const tipX = 16, tipY = 30, r = 28;
+    const a0 = -Math.PI / 2 - Math.PI / 6, a1 = -Math.PI / 2 + Math.PI / 6;
+    outlined(c, [() => {
+      c.beginPath();
+      c.moveTo(tipX, tipY);
+      c.arc(tipX, tipY, r, a0, a1);
+      c.closePath();
+    }], linear(c, 0, 2, 0, 30, [[0, '#ffd35a'], [1, '#f6b93b']]), OUTLINE, 1.5);
+    // Crust.
+    c.strokeStyle = '#c47a35';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.arc(tipX, tipY, r - 2, a0 + 0.04, a1 - 0.04);
+    c.stroke();
+    // Pepperoni.
+    c.fillStyle = '#c8322e';
+    for (const [x, y] of [[12, 11], [20, 13], [16, 20]] as const) {
+      ellipse(c, x, y, 2.8, 2.8);
+      c.fill();
+    }
+  });
 }
