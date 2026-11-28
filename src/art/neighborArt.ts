@@ -18,8 +18,6 @@ export const neighborKey = (level: number, part: NeighborPart) => `neighbor-${le
 export const projectileKey = (kind: ProjectileKind) => `proj-${kind}`;
 /** The fire hose nozzle he grabs for his spray attack. Points down (+y) so it lines up with his arm. */
 export const HOSE_NOZZLE_KEY = 'prop-hose-nozzle';
-/** Hand-held sprinkler rose for the sproeier attack. Points down (+y), like the hose nozzle. */
-export const SPRINKLER_ROSE_KEY = 'prop-sprinkler-rose';
 
 const OUTLINE = 'rgba(30,12,10,0.92)';
 
@@ -778,25 +776,5 @@ export function createProjectileTextures(scene: Phaser.Scene): void {
     c.fillRect(7, 6, 16, 8);
     c.fillStyle = 'rgba(255,255,255,0.55)';
     c.fillRect(11, 24, 3, 26);
-  });
-  // Green grip with a wide brass rose full of holes at the bottom.
-  makeTexture(scene, SPRINKLER_ROSE_KEY, 44, 64, (c) => {
-    outlined(c, [
-      () => {
-        c.beginPath();
-        c.roundRect(14, 0, 16, 26, 5);
-      },
-      () => poly(c, [[14, 24], [30, 24], [40, 50], [4, 50]]),
-      () => ellipse(c, 22, 52, 20, 8),
-    ], linear(c, 0, 0, 44, 0, [[0, '#a8741a'], [0.45, '#ffe08a'], [1, '#8a5a10']]), OUTLINE, 2);
-    c.fillStyle = '#2f9e44';
-    c.beginPath();
-    c.roundRect(14, 2, 16, 18, 5);
-    c.fill();
-    c.fillStyle = 'rgba(30,12,10,0.7)';
-    for (let i = 0; i < 7; i++) {
-      ellipse(c, 10 + i * 4, 52 + Math.sin(i) * 1.5, 1.2, 1.2);
-      c.fill();
-    }
   });
 }

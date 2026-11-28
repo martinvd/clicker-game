@@ -1,14 +1,14 @@
 import Phaser from 'phaser';
 import { artScale } from '../art/canvas';
 import { FX } from '../art/fxArt';
-import { createNeighborTextures, destroyNeighborTextures, HOSE_NOZZLE_KEY, NEIGHBOR_PARTS, neighborKey, projectileKey, SPRINKLER_ROSE_KEY } from '../art/neighborArt';
+import { createNeighborTextures, destroyNeighborTextures, HOSE_NOZZLE_KEY, NEIGHBOR_PARTS, neighborKey, projectileKey } from '../art/neighborArt';
 import { YARD } from '../art/yardArt';
 import { LAWN, MELEE_LINE_X } from '../config/layout';
 import { neighborLook, neighborStats, type NeighborLook, type NeighborStats } from '../config/neighbor';
 import type { BattleContext } from '../systems/BattleContext';
 import type { Dog } from './Dog';
 
-type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'sprinkling' | 'healing' | 'grilling' | 'raging' | 'dying' | 'gone';
+type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'healing' | 'grilling' | 'raging' | 'dying' | 'gone';
 
 /** Rig anchor points, in logical pixels relative to his feet. */
 const RIG = {
@@ -27,9 +27,6 @@ const ROAR_RELEASE = 0.32;
 /** Fire hose: grab the hose, spray, put it away. */
 const HOSE_WINDUP_MS = 450;
 const HOSE_RECOVER_MS = 350;
-/** Sprinkler: raise the rose, sprinkle, lower it. */
-const SPRINKLE_WINDUP_MS = 400;
-const SPRINKLE_RECOVER_MS = 300;
 /** Picking up the first-aid kit his wife threw, and eating a sausage off the barbecue. */
 const PICKUP_MS = 1300;
 const GRILL_MS = 2600;
@@ -101,7 +98,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private lastFlashAt = -1;
   private roarTimer: number;
   private hoseTimer: number;
-  private sprinklerTimer: number;
   private wifeTimer: number;
   private bbqTimer: number;
   private kit: Kit | null = null;
@@ -127,7 +123,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     // The first special attacks come a bit sooner so every level shows them off.
     this.roarTimer = this.stats.roarIntervalMs * 0.6;
     this.hoseTimer = this.stats.hoseIntervalMs * 0.75;
-    this.sprinklerTimer = this.stats.sprinklerIntervalMs * 0.5;
     this.wifeTimer = this.stats.wifeIntervalMs * 0.3;
     this.bbqTimer = this.stats.bbqIntervalMs * 0.4;
 
@@ -274,7 +269,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.mode === 'slamming') this.updateSlam(dtMs, ctx);
     if (this.mode === 'roaring') this.updateRoar(dtMs, ctx);
     if (this.mode === 'hosing') this.updateHose(dtMs, ctx);
-    if (this.mode === 'sprinkling') this.updateSprinkle(dtMs, ctx);
     if (this.mode === 'healing') this.updatePickup(dtMs, ctx);
     if (this.mode === 'grilling') this.updateGrill(dtMs, ctx);
     if (this.alive) {
@@ -292,7 +286,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.slamTimer -= dtMs;
     this.roarTimer -= dtMs;
     this.hoseTimer -= dtMs;
-    this.sprinklerTimer -= dtMs;
     this.wifeTimer -= dtMs;
     this.bbqTimer -= dtMs;
     const health = this.hp / this.stats.maxHp;
@@ -321,18 +314,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const target = this.hoseTimer <= 0 ? pickHoseTarget(ctx.dogs, this.x) : null;
     if (target) {
       this.startHose(target, ctx);
-      return;
-    }
-    const sprinkleTarget = this.sprinklerTimer <= 0 ? pickHoseTarget(ctx.dogs, this.x) : null;
-    if (sprinkleTarget && Math.abs(sprinkleTarget.x - this.x) < this.stats.sprinklerRange + 100) {
-      this.mode = 'sprinkling';
-      this.hoseMs = 0;
-      this.hoseTarget = sprinkleTarget;
-      this.hoseAim = 0;
-      this.sprinklerTimer = this.stats.sprinklerIntervalMs;
-      this.held.setTexture(SPRINKLER_ROSE_KEY).setScale(artScale(1.15)).setVisible(true);
-      this.hoseTube.setVisible(true);
-      ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 330 * this.scaleY, 'SPROEIEN!', '#9fdcff', 30, true);
       return;
     }
     const biters = ctx.dogs.filter((d) => d.alive && d.isEngaged).length;
@@ -606,85 +587,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.hoseTube.clear().setVisible(false);
     this.stream.clear().setVisible(false);
     this.hoseTarget = null;
-  }
-
-  /** Sproeier: a wide fan of water from his hand. Harmless, but it pushes every dog in front of him back. */
-  private updateSprinkle(dtMs: number, ctx: BattleContext): void {
-    this.hoseMs += dtMs;
-    const dt = dtMs / 1000;
-    const sprayEnd = SPRINKLE_WINDUP_MS + this.stats.sprinklerDurationMs;
-    const spraying = this.hoseMs >= SPRINKLE_WINDUP_MS && this.hoseMs < sprayEnd;
-
-    if (!this.hoseTarget?.alive) this.hoseTarget = pickHoseTarget(ctx.dogs, this.x);
-    const sx = this.x + RIG.shoulderFront.x * this.scaleX;
-    const sy = this.y + RIG.shoulderFront.y * this.scaleY;
-    // Aim a little above the pack so the fan rains down on it; wave it gently from side to side.
-    let desired = this.hoseTarget ? Math.atan2(-(this.hoseTarget.x - sx), this.hoseTarget.y - 50 - sy) : 1.3;
-    if (spraying) desired += Math.sin((this.hoseMs - SPRINKLE_WINDUP_MS) / 180) * 0.12;
-    this.hoseAim += (desired - this.hoseAim) * Math.min(1, dt * 8);
-
-    const out = this.hoseMs < SPRINKLE_WINDUP_MS ? Phaser.Math.Easing.Back.Out(this.hoseMs / SPRINKLE_WINDUP_MS) : 1;
-    const back = this.hoseMs > sprayEnd ? Math.min(1, (this.hoseMs - sprayEnd) / SPRINKLE_RECOVER_MS) : 0;
-    this.armFront.rotation = this.hoseAim * out * (1 - back);
-    this.armBack.rotation = 0.3 * out * (1 - back);
-    this.drawHoseTube();
-
-    this.stream.clear();
-    this.stream.setVisible(spraying);
-    if (spraying) this.sprinkleWater(dtMs, ctx);
-
-    if (this.hoseMs >= sprayEnd + SPRINKLE_RECOVER_MS) {
-      this.endHose();
-      this.mode = 'idle';
-      this.armFront.rotation = this.armBack.rotation = 0;
-      this.throwTimer = Math.max(this.throwTimer, 600);
-    }
-  }
-
-  /** Draw the fan as arcs of falling droplets and push back every dog it covers. */
-  private sprinkleWater(dtMs: number, ctx: BattleContext): void {
-    const a = this.armFront.rotation;
-    const tip = this.handWorld(RIG.hand + 50);
-    const baseAngle = Math.atan2(Math.cos(a), -Math.sin(a));
-    const half = this.stats.sprinklerFanHalfAngle;
-    const range = this.stats.sprinklerRange;
-    const g = this.stream;
-    const JETS = 7;
-    const DROPS = 12;
-    const flow = (this.time * 2.2) % 1;
-    for (let j = 0; j < JETS; j++) {
-      const ang = baseAngle + (j / (JETS - 1) - 0.5) * 2 * half;
-      const dx = Math.cos(ang);
-      const dy = Math.sin(ang);
-      for (let i = 0; i < DROPS; i++) {
-        // Droplets travel outwards and fall under gravity.
-        const k = (i + flow) / DROPS;
-        const px = tip.x + dx * range * k;
-        const py = Math.min(GROUND_Y, tip.y + dy * range * k + 160 * k * k);
-        g.fillStyle(0x6ec6ff, 0.5 - k * 0.3);
-        g.fillCircle(px, py, 4 + k * 6);
-        g.fillStyle(0xffffff, 0.9 - k * 0.5);
-        g.fillCircle(px, py, 2 + k * 2);
-      }
-    }
-
-    this.splashTimer -= dtMs;
-    if (this.splashTimer <= 0) {
-      this.splashTimer = 70;
-      const ang = baseAngle + (Math.random() - 0.5) * 2 * half;
-      const k = 0.7 + Math.random() * 0.3;
-      ctx.fx.waterSplash(tip.x + Math.cos(ang) * range * k, Math.min(GROUND_Y, tip.y + Math.sin(ang) * range * k + 160 * k * k), -90, 3);
-    }
-
-    for (const dog of ctx.dogs) {
-      if (!dog.alive) continue;
-      // Measured in the ground plane, so the whole fan covers the lawn in front of him.
-      const dx = dog.x - tip.x;
-      const dist = Math.abs(dx);
-      if (dx >= 0 || dist > range) continue;
-      // Harmless: only a push, strongest close to him.
-      dog.soak(0, this.stats.sprinklerPushSpeed * (1 - (dist / range) * 0.5), ctx);
-    }
   }
 
   // ---------- getting health back ----------
@@ -978,7 +880,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.held.visible) {
       const a = this.armFront.rotation;
       const armLen = this.armFront.scaleY / artScale();
-      const reach = (this.mode === 'hosing' || this.mode === 'sprinkling' ? RIG.hand + 22 : RIG.hand + 6) * armLen;
+      const reach = (this.mode === 'hosing' ? RIG.hand + 22 : RIG.hand + 6) * armLen;
       this.held.setPosition(RIG.shoulderFront.x - Math.sin(a) * reach, RIG.shoulderFront.y + Math.cos(a) * reach);
       this.held.rotation = a;
       if (this.mode === 'grilling') {
