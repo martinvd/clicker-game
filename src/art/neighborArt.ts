@@ -13,7 +13,7 @@ export const NEIGHBOR_PARTS = {
   leg: { w: 60, h: 132, ox: 30, oy: 6 },
 } as const;
 
-export type NeighborPart = 'torso' | 'head' | 'headYell' | 'arm' | 'leg';
+export type NeighborPart = 'torso' | 'head' | 'headYell' | 'headScream' | 'arm' | 'leg';
 export const neighborKey = (level: number, part: NeighborPart) => `neighbor-${level}-${part}`;
 export const projectileKey = (kind: ProjectileKind) => `proj-${kind}`;
 
@@ -43,12 +43,13 @@ export function createNeighborTextures(scene: Phaser.Scene, level: number, look:
   makeTexture(scene, neighborKey(level, 'torso'), P.torso.w, P.torso.h, (c) => drawTorso(c, look, o, level));
   makeTexture(scene, neighborKey(level, 'head'), P.head.w, P.head.h, (c) => drawHead(c, look, false, level));
   makeTexture(scene, neighborKey(level, 'headYell'), P.head.w, P.head.h, (c) => drawHead(c, look, true, level));
+  makeTexture(scene, neighborKey(level, 'headScream'), P.head.w, P.head.h, (c) => drawHead(c, look, true, level, true));
   makeTexture(scene, neighborKey(level, 'arm'), P.arm.w, P.arm.h, (c) => drawArm(c, look, o));
   makeTexture(scene, neighborKey(level, 'leg'), P.leg.w, P.leg.h, (c) => drawLeg(c, look, o));
 }
 
 export function destroyNeighborTextures(scene: Phaser.Scene, level: number): void {
-  for (const part of ['torso', 'head', 'headYell', 'arm', 'leg'] as const) {
+  for (const part of ['torso', 'head', 'headYell', 'headScream', 'arm', 'leg'] as const) {
     const key = neighborKey(level, part);
     if (scene.textures.exists(key)) scene.textures.remove(key);
   }
@@ -265,7 +266,7 @@ function drawTorso(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors
   c.restore();
 }
 
-function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, seed: number) {
+function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, seed: number, scream = false) {
   const rnd = seeded(seed * 31 + (yell ? 7 : 3));
   const cx = 80, cy = 92;
   const skin = linear(c, 0, 30, 0, 160, [[0, shade(L.skin, 1.08)], [1, shade(L.skin, 0.78)]]);
@@ -446,6 +447,9 @@ function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, s
   // Hair.
   drawHair(c, L, cx, cy, rnd);
 
+  // The rage scream: a mouth so wide it takes over the bottom of his face.
+  if (scream) drawScreamMouth(c, cx - 18, cy + 36);
+
   // Sweat drop when he is still just grumpy.
   if (L.rage < 0.2) {
     c.fillStyle = 'rgba(140,200,255,0.9)';
@@ -455,6 +459,43 @@ function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, s
     c.quadraticCurveTo(cx + 22, cy - 20, cx + 30, cy - 34);
     c.fill();
   }
+}
+
+function drawScreamMouth(c: CanvasRenderingContext2D, mx: number, my: number) {
+  c.save();
+  c.strokeStyle = OUTLINE;
+  c.lineWidth = 3.5;
+  c.fillStyle = radial(c, mx, my + 8, 2, 40, [[0, '#120002'], [0.7, '#4a050b'], [1, '#7a0d16']]);
+  ellipse(c, mx, my + 4, 34, 32);
+  c.fill();
+  c.stroke();
+  c.save();
+  ellipse(c, mx, my + 4, 33, 31);
+  c.clip();
+  // Uvula and tongue.
+  c.fillStyle = '#ff7f8c';
+  ellipse(c, mx + 2, my - 12, 5, 9);
+  c.fill();
+  c.fillStyle = '#e0465a';
+  ellipse(c, mx + 4, my + 30, 22, 12);
+  c.fill();
+  // Top and bottom rows of jagged teeth.
+  c.fillStyle = '#fffbe8';
+  for (let i = 0; i < 7; i++) {
+    const x = mx - 30 + i * 9;
+    poly(c, [[x, my - 30], [x + 4.5, my - 14 - (i % 2) * 5], [x + 9, my - 30]]);
+    c.fill();
+    poly(c, [[x, my + 38], [x + 4.5, my + 24 + (i % 2) * 4], [x + 9, my + 38]]);
+    c.fill();
+  }
+  c.restore();
+  // Spit flying out.
+  c.fillStyle = 'rgba(200,235,255,0.9)';
+  for (const [x, y, r] of [[-44, -6, 3.5], [-52, 8, 2.5], [-40, 20, 3], [-56, -16, 2]] as const) {
+    ellipse(c, mx + x, my + y, r, r);
+    c.fill();
+  }
+  c.restore();
 }
 
 function drawHair(c: CanvasRenderingContext2D, L: NeighborLook, cx: number, cy: number, rnd: () => number) {

@@ -19,6 +19,7 @@ export class Hud {
   private readonly nameText: Phaser.GameObjects.Text;
   private readonly hpText: Phaser.GameObjects.Text;
   private readonly hpBar: Phaser.GameObjects.Graphics;
+  private readonly rageText: Phaser.GameObjects.Text;
   private readonly dogsText: Phaser.GameObjects.Text;
   private readonly breedText: Phaser.GameObjects.Text;
   private readonly frenzyBar: Phaser.GameObjects.Graphics;
@@ -27,6 +28,7 @@ export class Hud {
   private shownBones = 0;
   private hp = { ratio: 1, trail: 1, hp: 1, max: 1 };
   private hpShake = 0;
+  private rage = { value: 0, raging: false };
   private frenzy = { progress: 0, active: false };
   private readonly gains: Array<{ t: number; v: number }> = [];
 
@@ -59,6 +61,10 @@ export class Hud {
       .setOrigin(0.5)
       .setStroke(COLORS.outline, 6);
     this.hpBar = scene.add.graphics();
+    this.rageText = scene.add
+      .text(cx - BAR_W / 2 - 10, 70, 'WOEDE', { fontFamily: UI_FONT, fontSize: '12px', color: '#ff8a7a' })
+      .setOrigin(1, 0.5)
+      .setStroke(COLORS.outline, 3);
     this.hpText = scene.add
       .text(cx, 50, '', { fontFamily: UI_FONT, fontSize: '15px', color: '#ffffff' })
       .setOrigin(0.5)
@@ -90,7 +96,14 @@ export class Hud {
       if (amount === 0) this.hp.trail = this.hp.ratio;
       if (crit) this.hpShake = 6;
     });
-    ev.on('neighbor:spawned', ({ level }) => this.setNeighbor(level));
+    ev.on('neighbor:spawned', ({ level }) => {
+      this.setNeighbor(level);
+      this.rage = { value: 0, raging: false };
+    });
+    ev.on('neighbor:rage', (r) => {
+      if (r.raging && !this.rage.raging) this.punch(this.rageText, 1.8);
+      this.rage = r;
+    });
     ev.on('dogs:count', ({ alive, max }) => this.dogsText.setText(`DOGS ${alive}/${max}`));
     ev.on('frenzy:charge', (f) => (this.frenzy = f));
     ev.on('upgrade:purchased', () => this.refreshBreed());
@@ -132,6 +145,7 @@ export class Hud {
     this.rateText.setText(rate > 0 ? `+${formatNumber(rate)}/s` : '');
 
     this.drawHpBar(dt);
+    this.drawRageBar();
     this.drawFrenzy();
   }
 
@@ -162,6 +176,34 @@ export class Hud {
     g.fillStyle(0x000000, 0.25);
     for (let i = 1; i < 10; i++) g.fillRect(x + (BAR_W * i) / 10, y + 2, 2, BAR_H - 4);
     this.hpText.setText(`${formatNumber(this.hp.hp)} / ${formatNumber(this.hp.max)}`).setPosition(cx, y + BAR_H / 2);
+  }
+
+  /** A thin meter under his health. Flashes when nearly full and blazes while he rages. */
+  private drawRageBar(): void {
+    const g = this.hpBar;
+    const cx = GAME_WIDTH / 2 + 40;
+    const now = this.scene.time.now;
+    const { value, raging } = this.rage;
+    const x = cx - BAR_W / 2;
+    const y = 66;
+    const h = 8;
+    g.fillStyle(0x000000, 0.6);
+    g.fillRoundedRect(x - 2, y - 2, BAR_W + 4, h + 4, 5);
+    if (value > 0) {
+      const hot = raging || value > 0.85;
+      const pulse = hot ? 0.7 + Math.sin(now / (raging ? 45 : 90)) * 0.3 : 1;
+      g.fillGradientStyle(0xff9a1a, 0xff1a1a, 0xff9a1a, 0xff1a1a, pulse);
+      g.fillRoundedRect(x, y, Math.max(6, BAR_W * value), h, 4);
+      if (raging) {
+        g.fillStyle(0xffffff, 0.35 * pulse);
+        g.fillRect(x + 3, y + 1, Math.max(0, BAR_W * value - 6), 2);
+      }
+    }
+    const shake = raging ? (Math.random() - 0.5) * 4 : 0;
+    this.rageText
+      .setText(raging ? 'WOEDE!!!' : 'WOEDE')
+      .setColor(raging ? '#ff3030' : value > 0.85 ? '#ffb0a0' : '#ff8a7a')
+      .setPosition(x - 10 + shake, y + h / 2 + shake);
   }
 
   private drawFrenzy(): void {

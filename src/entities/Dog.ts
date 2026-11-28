@@ -115,12 +115,13 @@ export class Dog extends Phaser.GameObjects.Container {
     return this.y + (this.bodyY - 10) * this.scaleY + this.hop.y;
   }
 
-  takeDamage(amount: number, ctx: BattleContext, knockback = 0): void {
+  /** `lift` scales how high a knockback launches the dog. */
+  takeDamage(amount: number, ctx: BattleContext, knockback = 0, lift = 1): void {
     if (!this.alive) return;
     this.hp -= amount;
     this.flashMs = 90;
     if (knockback > 0) {
-      this.hop.vy = -320 - Math.random() * 120;
+      this.hop.vy = (-320 - Math.random() * 120) * lift;
       this.hop.vx = -knockback;
       if (this.mode === 'attacking') this.mode = 'running';
     }

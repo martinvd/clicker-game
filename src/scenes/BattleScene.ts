@@ -35,6 +35,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private frenzy!: FrenzySystem;
   private rageOverlay!: Phaser.GameObjects.Rectangle;
   private frenzyOverlay!: Phaser.GameObjects.Image;
+  private rageEdges!: Phaser.GameObjects.Image;
+  private neighborRaging = false;
   private windowGlow!: Phaser.GameObjects.Image;
   private clouds: Phaser.GameObjects.Image[] = [];
   private lastDogCount = -1;
@@ -198,6 +200,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const bounty = n.stats.bounty * this.state.stats.boneMultiplier;
     this.state.addBones(bounty);
     this.state.events.emit('neighbor:defeated', { level: n.stats.level, bounty });
+    this.neighborRaging = false;
+    this.state.events.emit('neighbor:rage', { value: 0, raging: false });
 
     // Hit-stop into slow motion, then the big payoff.
     this.slowmo = { factor: 0.22, realMsLeft: 900 };
@@ -267,10 +271,13 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
       for (const d of this.dogs) if (d.alive) this.fx.flameBurst(d.x, d.y - 20, 4);
     };
     const onFrenzyEnd = () => this.tweens.add({ targets: this.frenzyOverlay, alpha: 0, duration: 500 });
+    const onRage = ({ raging }: { raging: boolean }) => (this.neighborRaging = raging);
+    ev.on('neighbor:rage', onRage);
     ev.on('upgrade:purchased', onUpgrade);
     ev.on('frenzy:start', onFrenzyStart);
     ev.on('frenzy:end', onFrenzyEnd);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      ev.off('neighbor:rage', onRage);
       ev.off('upgrade:purchased', onUpgrade);
       ev.off('frenzy:start', onFrenzyStart);
       ev.off('frenzy:end', onFrenzyEnd);
@@ -320,6 +327,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
       tex.refresh();
     }
     this.frenzyOverlay = this.add.image(GAME_WIDTH / 2, PANEL_TOP / 2, key).setDisplaySize(GAME_WIDTH, PANEL_TOP).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.overlayFx - 1).setAlpha(0);
+    // Deep red edges while the neighbor is in a rage.
+    this.rageEdges = this.add.image(GAME_WIDTH / 2, PANEL_TOP / 2, key).setDisplaySize(GAME_WIDTH, PANEL_TOP).setTint(0xff0030).setDepth(DEPTH.overlayFx - 2).setAlpha(0);
   }
 
   private updateAmbience(realDt: number): void {
@@ -331,6 +340,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     // The neighbor's TV flickers.
     this.windowGlow.alpha = 0.45 + Math.random() * 0.25 + Math.sin(this.time.now / 300) * 0.1;
     if (this.frenzyActive) this.frenzyOverlay.alpha = 0.75 + Math.sin(this.time.now / 70) * 0.25;
+    const rageTarget = this.neighborRaging ? 0.8 + Math.sin(this.time.now / 90) * 0.2 : 0;
+    this.rageEdges.alpha += (rageTarget - this.rageEdges.alpha) * Math.min(1, realDt / 150);
   }
 
   private setupCamera(): void {
