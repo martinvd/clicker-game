@@ -44,6 +44,18 @@ export interface NeighborStats {
   /** Half the opening angle of the fan, in radians. */
   sprinklerFanHalfAngle: number;
   sprinklerPushSpeed: number;
+  /** His wife throws a first-aid kit from the window once he is hurt. Dogs can snatch it. */
+  wifeIntervalMs: number;
+  wifeHealFrac: number;
+  /** Fraction of max HP below which she starts helping. */
+  wifeHpThreshold: number;
+  /** Barbecue: he eats a sausage to heal and lobs another onto the lawn to lure dogs away. */
+  bbqIntervalMs: number;
+  bbqHealFrac: number;
+  bbqHpThreshold: number;
+  /** Share of the dogs that run after the lure sausage. */
+  bbqLureShare: number;
+  bbqMunchMs: number;
   scale: number;
 }
 
@@ -102,6 +114,14 @@ export function neighborStats(level: number): NeighborStats {
     sprinklerRange: Math.min(560, 440 + 6 * n),
     sprinklerFanHalfAngle: 0.55,
     sprinklerPushSpeed: Math.min(460, 340 + 6 * n),
+    wifeIntervalMs: Math.max(13000, 22000 - 500 * n),
+    wifeHealFrac: Math.min(0.22, 0.12 + 0.005 * n),
+    wifeHpThreshold: 0.75,
+    bbqIntervalMs: Math.max(14000, 24000 - 500 * n),
+    bbqHealFrac: Math.min(0.18, 0.08 + 0.005 * n),
+    bbqHpThreshold: 0.85,
+    bbqLureShare: Math.min(0.6, 0.35 + 0.015 * n),
+    bbqMunchMs: Math.min(3500, 2000 + 80 * n),
     scale: Math.min(1.35, 0.92 + 0.025 * n),
   };
 }
