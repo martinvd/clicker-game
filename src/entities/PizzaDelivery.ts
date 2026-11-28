@@ -36,6 +36,8 @@ export class PizzaDelivery {
   private stealMs = 0;
   private raidMs = Phaser.Math.Between(RAID_MS.min, RAID_MS.max);
   private raider: Dog | null = null;
+  /** The dog `stealMs` is counting for. */
+  private stealer: Dog | null = null;
   private fadeMs = -1;
   readonly spot: Phaser.Math.Vector2;
 
@@ -90,10 +92,20 @@ export class PizzaDelivery {
         this.box = null;
       }
     }
-    if (!this.ready) return null;
+    if (!this.ready) {
+      // Nothing left to grab: call off a dog still on its way to the box.
+      this.raider?.cancelLure(ctx);
+      this.raider = null;
+      return null;
+    }
     this.sendRaider(dtMs, ctx);
     const near = (d: Dog) => Math.abs(d.x - this.spot.x) < STEAL_RANGE.x && Math.abs(d.y - this.spot.y) < STEAL_RANGE.y;
     const thief = ctx.dogs.find((d) => d.alive && (d === this.raider || !d.isLured) && near(d));
+    // Each dog has to stay by the box on its own: another dog's time there doesn't count.
+    if (thief && thief !== this.stealer) {
+      this.stealer = thief;
+      this.stealMs = 0;
+    }
     this.stealMs = thief ? this.stealMs + dtMs : Math.max(0, this.stealMs - dtMs);
     if (!thief || this.stealMs < STEAL_MS) return null;
     this.stealMs = 0;

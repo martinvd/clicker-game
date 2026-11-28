@@ -45,6 +45,8 @@ interface Kit {
   t: number;
 }
 
+/** How far from his spot he can be and still get bitten by the dogs at the melee line. */
+const BITE_REACH_FROM_HOME = 40;
 /** Walking speed on his way to and from the shed. */
 const WALK_SPEED = 230;
 /** Half-width of the area a two-handed bat slam hits around the impact point. */
@@ -89,6 +91,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private rageMsLeft = 0;
   private swingTimer = 0;
   private reportedRage = -1;
+  private reportedRaging = false;
   private shoutTimer = 0;
   private lastFlashAt = -1;
   private roarTimer: number;
@@ -180,6 +183,14 @@ export class Neighbor extends Phaser.GameObjects.Container {
   /** Dogs may only bite once he is on his feet. */
   get targetable(): boolean {
     return this.alive && this.mode !== 'rising' && !(this.mode === 'shedTrip' && this.tripPhase === 'inside');
+  }
+
+  /**
+   * Dogs at the melee line can only bite him while he stands at his spot, not while he walks
+   * to the shed and back.
+   */
+  get inBiteReach(): boolean {
+    return this.targetable && Math.abs(this.x - this.homeX) < BITE_REACH_FROM_HOME;
   }
 
   get isGone(): boolean {
@@ -1028,11 +1039,13 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (thief) {
       this.yellMs = 800;
       ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 330 * this.scaleY, 'MIJN PIZZA!!', '#ff4040', 28, true);
-      this.stampQueued = true;
-      // Mid-bite he drops what he is doing and stamps straight away.
+      // Mid-bite he drops what he is doing and stamps straight away; mid-stamp, that stamp is the answer.
       if (this.mode === 'pizza') {
+        this.showPizzaHeal(ctx);
         this.endPizzaSlice();
         this.startStamp();
+      } else if (this.mode !== 'slamming') {
+        this.stampQueued = true;
       }
     }
     if (pizza.done) {
@@ -1095,12 +1108,16 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.armFront.scaleY = artScale(1 - 0.5 * k);
       this.held.setVisible(false);
     }
-    if (t >= EAT_END && this.pizzaHealed > 0) {
-      ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(this.pizzaHealed)));
-      ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 380 * this.scaleY, Phaser.Utils.Array.GetRandom(PIZZA_WORDS), '#ffb02e', 24, true);
-      this.pizzaHealed = 0;
-    }
+    if (t >= EAT_END) this.showPizzaHeal(ctx);
     if (this.actionT >= 1) this.endPizzaSlice();
+  }
+
+  /** The heal number for what he ate of this slice (the health itself was given bite by bite). */
+  private showPizzaHeal(ctx: BattleContext): void {
+    if (this.pizzaHealed <= 0) return;
+    ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(this.pizzaHealed)));
+    ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 380 * this.scaleY, Phaser.Utils.Array.GetRandom(PIZZA_WORDS), '#ffb02e', 24, true);
+    this.pizzaHealed = 0;
   }
 
   private endPizzaSlice(): void {
@@ -1136,9 +1153,12 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
   private reportRage(ctx: BattleContext): void {
     const value = Math.round(this.rage * 200) / 200;
-    if (value === this.reportedRage) return;
+    const raging = this.mode === 'raging';
+    // Always report the start and end of a fit, even when the rounded meter value stays the same.
+    if (value === this.reportedRage && raging === this.reportedRaging) return;
     this.reportedRage = value;
-    ctx.state.events.emit('neighbor:rage', { value: this.rage, raging: this.mode === 'raging' });
+    this.reportedRaging = raging;
+    ctx.state.events.emit('neighbor:rage', { value: this.rage, raging });
   }
 
   /** Wind up over the shoulder, whip forward, release, recover. */
@@ -1359,14 +1379,14 @@ const SHOUTS = ['GRAAAAH!', 'WEG!!', 'MIJN GAZON!', 'AAARGH!', 'FOEI!', 'STOUTE 
 function pickHoseTarget(dogs: readonly Dog[], fromX: number): Dog | null {
   let best: Dog | null = null;
   for (const d of dogs) {
-    if (d.alive && d.x > fromX - 760 && (!best || d.x > best.x)) best = d;
+    if (d.alive && !d.isHidden && d.x > fromX - 760 && (!best || d.x > best.x)) best = d;
   }
   return best;
 }
 
 /** Prefer dogs closest to him, with some randomness so throws spread over the pack. */
 function pickTargets(dogs: readonly Dog[], count: number): Dog[] {
-  const alive = dogs.filter((d) => d.alive);
+  const alive = dogs.filter((d) => d.alive && !d.isHidden);
   alive.sort((a, b) => b.x - a.x + (Math.random() - 0.5) * 300);
   return alive.slice(0, count);
 }

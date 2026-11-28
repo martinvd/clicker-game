@@ -5,6 +5,7 @@ export class FrenzySystem {
   private charge = 0;
   private remaining = 0;
   private lastReported = -1;
+  private lastActive = false;
   private readonly state: GameState;
 
   constructor(state: GameState) {
@@ -37,8 +38,11 @@ export class FrenzySystem {
 
     const progress = this.remaining > 0 ? this.remaining / f.durationMs : this.charge / f.intervalMs;
     const rounded = Math.round(progress * 200) / 200;
-    if (rounded !== this.lastReported) {
+    const active = this.remaining > 0;
+    // Always report the start and end, even when the rounded progress stays the same.
+    if (rounded !== this.lastReported || active !== this.lastActive) {
       this.lastReported = rounded;
+      this.lastActive = active;
       events.emit('frenzy:charge', { progress, active: this.remaining > 0 });
     }
   }

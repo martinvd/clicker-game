@@ -108,7 +108,14 @@ export class Dog extends Phaser.GameObjects.Container {
   }
 
   get isEngaged(): boolean {
-    return this.mode === 'attacking';
+    // A lured dog borrows the 'attacking' pose while munching or inside its kennel, but isn't biting him.
+    // Stunned dogs aren't biting either.
+    return this.mode === 'attacking' && !this.lure && this.stunMs <= 0;
+  }
+
+  /** Inside its kennel, out of sight: nothing can target or hurt it until it comes back out. */
+  get isHidden(): boolean {
+    return this.lure?.inside === true;
   }
 
   /** Where bites land and where floating numbers start. */
@@ -122,12 +129,14 @@ export class Dog extends Phaser.GameObjects.Container {
 
   /** `lift` scales how high a knockback launches the dog. */
   takeDamage(amount: number, ctx: BattleContext, knockback = 0, lift = 1): void {
-    if (!this.alive) return;
+    if (!this.alive || this.isHidden) return;
     this.hp -= amount;
     this.flashMs = 90;
     if (knockback > 0) {
       this.hop.vy = (-320 - Math.random() * 120) * lift;
       this.hop.vx = -knockback;
+      // Knocked out of a bite: drop it, so the dog doesn't slide back frozen mid-lunge and land it later.
+      this.biteT = -1;
       if (this.mode === 'attacking') this.mode = 'running';
     }
     if (this.hp <= 0) this.die(ctx);
@@ -135,7 +144,7 @@ export class Dog extends Phaser.GameObjects.Container {
 
   /** Dazed by the neighbor's roar: no running or biting for a moment. */
   stun(ms: number): void {
-    if (!this.alive) return;
+    if (!this.alive || this.isHidden) return;
     this.stunMs = Math.max(this.stunMs, ms);
     this.biteT = -1;
     if (!this.dizzyStars) {
@@ -174,6 +183,11 @@ export class Dog extends Phaser.GameObjects.Container {
     if (this.lure) this.lure.home = true;
   }
 
+  /** Called off a lure that has lost its point (the pizza box it was sent to is empty). */
+  cancelLure(ctx: BattleContext): void {
+    if (this.lure && !this.lure.home && !this.lure.carried) this.endLure(ctx);
+  }
+
   get isLured(): boolean {
     return this.lure !== null;
   }
@@ -189,6 +203,11 @@ export class Dog extends Phaser.GameObjects.Container {
     const lure = this.lure;
     if (!lure) return false;
     if (ctx.intermission) {
+      // Cut short while inside the kennel: come back out visible and at full size.
+      if (lure.inside) {
+        this.scene.tweens.killTweensOf(this);
+        this.setAlpha(1).setScale(this.breed.scale);
+      }
       this.endLure(ctx);
       return false;
     }
@@ -248,7 +267,7 @@ export class Dog extends Phaser.GameObjects.Container {
 
   /** Blasted by the hose: a little damage and a slide backwards along the ground. */
   soak(amount: number, pushSpeed: number, ctx: BattleContext): void {
-    if (!this.alive) return;
+    if (!this.alive || this.isHidden) return;
     if (amount > 0) {
       this.hp -= amount;
       if (this.flashMs <= 0) this.flashMs = 40;
@@ -297,13 +316,14 @@ export class Dog extends Phaser.GameObjects.Container {
       case 'running': {
         if (ctx.intermission) {
           this.mode = 'cheering';
+          this.biteT = -1;
           break;
         }
         const speed = this.breed.speed * speedMul;
         this.x += speed * dt;
         this.y += (this.laneY - this.y) * Math.min(1, dt * 2.2);
         this.phase += dt * (speed / 9);
-        if (this.x >= this.stopX && this.hop.y === 0) {
+        if (this.x >= this.stopX && this.hop.y === 0 && this.hop.vx === 0) {
           this.x = Math.min(this.x, this.stopX + 6);
           this.mode = 'attacking';
         }
@@ -384,7 +404,12 @@ export class Dog extends Phaser.GameObjects.Container {
       return;
     }
     this.attackTimer -= dtMs * stats.mods.attackSpeed * (frenzy ? stats.frenzy.attackSpeed : 1);
-    if (this.attackTimer <= 0 && ctx.neighbor?.targetable) {
+    if (!ctx.neighbor?.inBiteReach) {
+      // Out of reach: wait, without saving up bites for a burst when he is back.
+      this.attackTimer = Math.max(this.attackTimer, 0);
+      return;
+    }
+    if (this.attackTimer <= 0) {
       this.attackTimer += this.breed.attackIntervalMs;
       this.biteT = 0;
       this.bitLanded = false;
