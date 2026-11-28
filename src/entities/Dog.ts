@@ -216,7 +216,7 @@ export class Dog extends Phaser.GameObjects.Container {
     this.mode = 'running';
   }
 
-  /** Blasted by water (hose or sprinkler): optional damage and a slide backwards along the ground. */
+  /** Blasted by the hose: a little damage and a slide backwards along the ground. */
   soak(amount: number, pushSpeed: number, ctx: BattleContext): void {
     if (!this.alive) return;
     if (amount > 0) {
