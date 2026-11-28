@@ -27,6 +27,8 @@ export interface UpgradeDef {
 
 const geometric = (base: number, growth: number) => (level: number) => Math.round(base * Math.pow(growth, level));
 const pct = (n: number) => `${Math.round(n * 100)}%`;
+/** Seconds with a Dutch decimal comma: 3,6s. */
+const secs = (ms: number, digits = 1) => `${(ms / 1000).toFixed(digits).replace('.', ',')}s`;
 
 /** Kennel cooldown, kept here so the card text and the stats agree. */
 export const breedingCooldownMs = (level: number) => Math.max(500, 3600 * Math.pow(0.9, level));
@@ -38,55 +40,55 @@ const BREED_COSTS = [350, 4_000, 45_000, 500_000, 6_000_000];
 
 export const UPGRADES: readonly UpgradeDef[] = [
   {
-    id: 'kennel', name: 'New Kennel', blurb: 'Another dog house joins the yard', color: 0xffb347, maxLevel: 4,
+    id: 'kennel', name: 'Nieuw Hok', blurb: 'Nog een hondenhok in de tuin', color: 0xffb347, maxLevel: 4,
     cost: geometric(150, 7),
-    effect: (l) => `${l + 1} → ${l + 2} kennels`,
+    effect: (l) => `${l + 1} → ${l + 2} hokken`,
   },
   {
-    id: 'litter', name: 'Bigger Litters', blurb: 'More dogs per release', color: 0x7ee081, maxLevel: 8,
+    id: 'litter', name: 'Grotere Nestjes', blurb: 'Meer honden per keer', color: 0x7ee081, maxLevel: 8,
     cost: geometric(220, 3.1),
-    effect: (l) => `${l + 1} → ${l + 2} dogs per release`,
+    effect: (l) => `${l + 1} → ${l + 2} honden per keer`,
   },
   {
-    id: 'breeding', name: 'Speed Breeding', blurb: 'Kennels release dogs faster', color: 0x5cc8ff, maxLevel: 18,
+    id: 'breeding', name: 'Snelfokken', blurb: 'Hokken sturen sneller honden', color: 0x5cc8ff, maxLevel: 18,
     cost: geometric(45, 1.62),
-    effect: (l) => `${(breedingCooldownMs(l) / 1000).toFixed(1)}s → ${(breedingCooldownMs(l + 1) / 1000).toFixed(1)}s cooldown`,
+    effect: (l) => `${secs(breedingCooldownMs(l))} → ${secs(breedingCooldownMs(l + 1))} wachttijd`,
   },
   {
-    id: 'food', name: 'Special Food', blurb: 'Premium kibble. Harder bites.', color: 0xff6b6b, maxLevel: Infinity,
+    id: 'food', name: 'Speciaal Voer', blurb: 'Luxe brokken. Hardere beten.', color: 0xff6b6b, maxLevel: Infinity,
     cost: geometric(25, 1.48),
-    effect: (l) => `+${pct(0.3 * l)} → +${pct(0.3 * (l + 1))} bite damage`,
+    effect: (l) => `+${pct(0.3 * l)} → +${pct(0.3 * (l + 1))} bijtschade`,
   },
   {
-    id: 'fur', name: 'Thick Fur', blurb: 'Dogs shrug off flying slippers', color: 0xc39bff, maxLevel: Infinity,
+    id: 'fur', name: 'Dikke Vacht', blurb: 'Vliegende sloffen? Geen probleem.', color: 0xc39bff, maxLevel: Infinity,
     cost: geometric(30, 1.5),
-    effect: (l) => `+${pct(0.35 * l)} → +${pct(0.35 * (l + 1))} dog health`,
+    effect: (l) => `+${pct(0.35 * l)} → +${pct(0.35 * (l + 1))} hondenleven`,
   },
   {
-    id: 'teeth', name: 'Razor Teeth', blurb: 'Critical chomps', color: 0xffe066, maxLevel: 14,
+    id: 'teeth', name: 'Scherpe Tanden', blurb: 'Keiharde voltreffers', color: 0xffe066, maxLevel: 14,
     cost: geometric(140, 1.85),
-    effect: (l) => `${pct(critChance(l))} → ${pct(critChance(l + 1))} crit chance`,
+    effect: (l) => `${pct(critChance(l))} → ${pct(critChance(l + 1))} kans op voltreffer`,
   },
   {
-    id: 'zoomies', name: 'Zoomies', blurb: 'Run faster, bite faster', color: 0x4dd6c4, maxLevel: 15,
+    id: 'zoomies', name: 'Zoomies', blurb: 'Sneller rennen, sneller bijten', color: 0x4dd6c4, maxLevel: 15,
     cost: geometric(80, 1.72),
-    effect: (l) => `+${pct(0.12 * l)} → +${pct(0.12 * (l + 1))} speed`,
+    effect: (l) => `+${pct(0.12 * l)} → +${pct(0.12 * (l + 1))} snelheid`,
   },
   {
-    id: 'frenzy', name: 'Frenzy', blurb: 'Every pack goes berserk now and then', color: 0xff3d6e, maxLevel: 12,
+    id: 'frenzy', name: 'Razernij', blurb: 'Af en toe gaat de roedel helemaal los', color: 0xff3d6e, maxLevel: 12,
     cost: geometric(400, 2.05),
     effect: (l) =>
       l === 0
-        ? 'Unlock: 2x bite speed bursts'
-        : `${(frenzyDurationMs(l) / 1000).toFixed(1)}s every ${Math.round(frenzyIntervalMs(l) / 1000)}s → ${(frenzyDurationMs(l + 1) / 1000).toFixed(1)}s every ${Math.round(frenzyIntervalMs(l + 1) / 1000)}s`,
+        ? 'Ontgrendel: 2x zo snel bijten'
+        : `${secs(frenzyDurationMs(l))} elke ${secs(frenzyIntervalMs(l), 0)} → ${secs(frenzyDurationMs(l + 1))} elke ${secs(frenzyIntervalMs(l + 1), 0)}`,
   },
   {
-    id: 'hoarder', name: 'Bone Hoarder', blurb: 'Dig up extra loot', color: 0xf4e3c1, maxLevel: Infinity,
+    id: 'hoarder', name: 'Bottenjager', blurb: 'Graaf extra buit op', color: 0xf4e3c1, maxLevel: Infinity,
     cost: geometric(260, 1.9),
-    effect: (l) => `+${pct(0.25 * l)} → +${pct(0.25 * (l + 1))} bones`,
+    effect: (l) => `+${pct(0.25 * l)} → +${pct(0.25 * (l + 1))} botten`,
   },
   {
-    id: 'breed', name: 'Better Breed', blurb: 'Raise a fiercer kind of dog', color: 0xff8c1a, maxLevel: MAX_BREED_TIER,
+    id: 'breed', name: 'Beter Ras', blurb: 'Fok een woester soort hond', color: 0xff8c1a, maxLevel: MAX_BREED_TIER,
     cost: (l) => BREED_COSTS[Math.min(l, BREED_COSTS.length - 1)],
     effect: (l) => `${BREEDS[l].name} → ${BREEDS[Math.min(l + 1, MAX_BREED_TIER)].name}`,
   },

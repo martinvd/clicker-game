@@ -156,10 +156,10 @@ export function createSceneryTextures(scene: Phaser.Scene): void {
       c.roundRect(4, 6, 112, 44, 4);
     }], '#d8c39a', OUTLINE, 2);
     c.fillStyle = '#a3241a';
-    c.font = 'bold 13px "Arial Black", Impact, sans-serif';
+    c.font = 'bold 12px "Arial Black", Impact, sans-serif';
     c.textAlign = 'center';
-    c.fillText('KEEP OFF', 60, 25);
-    c.fillText('MY LAWN!!', 60, 42);
+    c.fillText('BLIJF VAN', 60, 25);
+    c.fillText('MIJN GAZON!!', 60, 42);
   }, 2);
 }
 
