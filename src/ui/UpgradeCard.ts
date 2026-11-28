@@ -80,9 +80,9 @@ export class UpgradeCard extends Phaser.GameObjects.Container {
     const look: CardLook = maxed ? 'maxed' : this.gameState.canAfford(this.def.id) ? 'affordable' : 'expensive';
     if (lvl !== this.shownLevel) {
       this.shownLevel = lvl;
-      this.levelText.setText(maxed ? 'MAX' : `LV ${lvl}`);
+      this.levelText.setText(maxed ? 'MAX' : `NIV ${lvl}`);
       this.effectText.setText(maxed ? this.def.blurb : this.def.effect(lvl));
-      this.costText.setText(maxed ? 'MAXED' : formatNumber(this.gameState.costOf(this.def.id)));
+      this.costText.setText(maxed ? 'MAXIMAAL' : formatNumber(this.gameState.costOf(this.def.id)));
     }
     if (look !== this.look) {
       const becameAffordable = look === 'affordable' && this.look === 'expensive';

@@ -28,7 +28,7 @@ export class UpgradePanel {
     g.fillStyle(0x000000, 0.35);
     g.fillRect(0, PANEL_TOP + 3, GAME_WIDTH, 6);
     scene.add
-      .text(GAME_WIDTH / 2, PANEL_TOP - 2, ' UPGRADES ', { fontFamily: UI_FONT, fontSize: '14px', color: '#1b1028', backgroundColor: '#ffd23f', padding: { x: 10, y: 3 } })
+      .text(GAME_WIDTH / 2, PANEL_TOP - 2, ' VERBETERINGEN ', { fontFamily: UI_FONT, fontSize: '14px', color: '#1b1028', backgroundColor: '#ffd23f', padding: { x: 10, y: 3 } })
       .setOrigin(0.5, 1);
 
     const totalW = COLS * CARD_W + (COLS - 1) * GAP;

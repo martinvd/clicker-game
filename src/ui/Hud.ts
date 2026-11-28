@@ -62,7 +62,7 @@ export class Hud {
       .setStroke(COLORS.outline, 6);
     this.hpBar = scene.add.graphics();
     this.rageText = scene.add
-      .text(cx - BAR_W / 2 - 10, 70, 'RAGE', { fontFamily: UI_FONT, fontSize: '12px', color: '#ff8a7a' })
+      .text(cx - BAR_W / 2 - 10, 70, 'WOEDE', { fontFamily: UI_FONT, fontSize: '12px', color: '#ff8a7a' })
       .setOrigin(1, 0.5)
       .setStroke(COLORS.outline, 3);
     this.hpText = scene.add
@@ -104,7 +104,7 @@ export class Hud {
       if (r.raging && !this.rage.raging) this.punch(this.rageText, 1.8);
       this.rage = r;
     });
-    ev.on('dogs:count', ({ alive, max }) => this.dogsText.setText(`DOGS ${alive}/${max}`));
+    ev.on('dogs:count', ({ alive, max }) => this.dogsText.setText(`HONDEN ${alive}/${max}`));
     ev.on('frenzy:charge', (f) => (this.frenzy = f));
     ev.on('upgrade:purchased', () => this.refreshBreed());
     this.setNeighbor(state.neighborLevel);
@@ -115,7 +115,7 @@ export class Hud {
 
   private setNeighbor(level: number): void {
     const s = neighborStats(level);
-    this.nameText.setText(`LV ${level} · ${s.name.toUpperCase()}`);
+    this.nameText.setText(`NIV ${level} · ${s.name.toUpperCase()}`);
     this.punch(this.nameText, 1.3);
   }
 
@@ -201,7 +201,7 @@ export class Hud {
     }
     const shake = raging ? (Math.random() - 0.5) * 4 : 0;
     this.rageText
-      .setText(raging ? 'RAGE!!!' : 'RAGE')
+      .setText(raging ? 'WOEDE!!!' : 'WOEDE')
       .setColor(raging ? '#ff3030' : value > 0.85 ? '#ffb0a0' : '#ff8a7a')
       .setPosition(x - 10 + shake, y + h / 2 + shake);
   }
@@ -216,13 +216,13 @@ export class Hud {
     g.fillStyle(0x000000, 0.55);
     g.fillRoundedRect(x - 2, y - 2, w + 4, 16, 6);
     if (!unlocked) {
-      this.frenzyText.setText('FRENZY · LOCKED').setColor('#8a7f98').setPosition(x + 8, y + 6);
+      this.frenzyText.setText('RAZERNIJ · OP SLOT').setColor('#8a7f98').setPosition(x + 8, y + 6);
       return;
     }
     const p = Phaser.Math.Clamp(this.frenzy.progress, 0, 1);
     const pulse = this.frenzy.active ? 0.75 + Math.sin(this.scene.time.now / 60) * 0.25 : 1;
     g.fillStyle(this.frenzy.active ? 0xff3d1a : 0xff8a3d, pulse);
     g.fillRoundedRect(x, y, Math.max(6, w * p), 12, 5);
-    this.frenzyText.setText(this.frenzy.active ? 'FRENZY ACTIVE!' : 'FRENZY').setColor('#fff0e0').setPosition(x + 8, y + 6);
+    this.frenzyText.setText(this.frenzy.active ? 'RAZERNIJ ACTIEF!' : 'RAZERNIJ').setColor('#fff0e0').setPosition(x + 8, y + 6);
   }
 }

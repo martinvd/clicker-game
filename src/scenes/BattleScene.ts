@@ -187,8 +187,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     });
     this.time.delayedCall(700, () =>
       this.state.events.emit('banner', {
-        title: n.stats.level === 1 ? 'THE NEIGHBOR' : 'HE GETS BACK UP!',
-        subtitle: `LV ${n.stats.level} · ${n.stats.name}`,
+        title: n.stats.level === 1 ? 'DE BUURMAN' : 'HIJ STAAT WEER OP!',
+        subtitle: `NIV ${n.stats.level} · ${n.stats.name}`,
         color: 0xff3d6e,
       }),
     );
@@ -208,7 +208,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.cameras.main.flash(180, 255, 255, 255);
     this.cameras.main.shake(600, 0.02);
     this.fx.bonesBurst(n.x, n.centerY, 40);
-    this.state.events.emit('banner', { title: 'EVICTED!', subtitle: `+${formatNumber(bounty)} bones`, color: 0xffd23f });
+    this.state.events.emit('banner', { title: 'UITGEZET!', subtitle: `+${formatNumber(bounty)} botten`, color: 0xffd23f });
     for (const p of this.projectiles) p.destroy();
     this.projectiles = [];
 
@@ -249,13 +249,13 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     if (id === 'breed') {
       this.ensureBreedTextures(level);
       const breed = BREEDS[level];
-      this.state.events.emit('banner', { title: 'NEW BREED!', subtitle: breed.name, color });
+      this.state.events.emit('banner', { title: 'NIEUW RAS!', subtitle: breed.name, color });
       this.cameras.main.flash(220, 255, 140, 40);
       for (const k of this.kennels) this.fx.flameBurst(k.doorX, k.doorY - 40, 20);
       return;
     }
     if (id === 'frenzy' && level === 1) {
-      this.state.events.emit('banner', { title: 'FRENZY UNLOCKED', subtitle: 'The pack will go berserk', color });
+      this.state.events.emit('banner', { title: 'RAZERNIJ ONTGRENDELD', subtitle: 'De roedel gaat af en toe helemaal los', color });
     }
     for (const k of this.kennels) this.fx.sparkle(k.doorX, k.doorY - 50, color, 8);
     for (const d of this.dogs) if (d.alive && Math.random() < 0.5) this.fx.sparkle(d.x, d.y - 40, color, 2);
@@ -265,7 +265,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const ev = this.state.events;
     const onUpgrade = ({ id, level }: { id: UpgradeId; level: number }) => this.onUpgrade(id, level);
     const onFrenzyStart = () => {
-      this.state.events.emit('banner', { title: 'FRENZY!', subtitle: '2x bite speed', color: 0xff3d1a });
+      this.state.events.emit('banner', { title: 'RAZERNIJ!', subtitle: '2x zo snel bijten', color: 0xff3d1a });
       this.cameras.main.shake(250, 0.008);
       this.tweens.add({ targets: this.frenzyOverlay, alpha: 1, duration: 250 });
       for (const d of this.dogs) if (d.alive) this.fx.flameBurst(d.x, d.y - 20, 4);
