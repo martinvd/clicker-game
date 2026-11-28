@@ -34,6 +34,8 @@ export class Dog extends Phaser.GameObjects.Container {
   /** Little stars circling the head while stunned. Created on first stun. */
   private dizzyStars: Phaser.GameObjects.Image[] | null = null;
   private stunMs = 0;
+  /** Lured away from the fight: run to a spot, then munch (a sausage) or shake (a stolen first-aid kit). */
+  private lure: { x: number; y: number; munchMs: number; carried: Phaser.GameObjects.Image | null } | null = null;
 
   private readonly laneY: number;
   private readonly stopX: number;
@@ -145,6 +147,75 @@ export class Dog extends Phaser.GameObjects.Container {
     for (const s of this.dizzyStars) s.setVisible(true);
   }
 
+  /**
+   * Distracted: run to (x, y), then spend `munchMs` there before rejoining the fight.
+   * A `carried` prop (taken over by the dog) is held in its mouth and destroyed when it is done.
+   */
+  lureTo(x: number, y: number, munchMs: number, carried: Phaser.GameObjects.Image | null = null): void {
+    if (!this.alive) {
+      carried?.destroy();
+      return;
+    }
+    this.dropCarried();
+    this.lure = { x, y, munchMs, carried };
+    this.biteT = -1;
+    if (carried) {
+      carried.setPosition(this.bodyW * 0.36 + 30, this.bodyY - 4).setRotation(0).setScale(carried.scaleX / this.scaleX);
+      this.rig.add(carried);
+    }
+  }
+
+  get isLured(): boolean {
+    return this.lure !== null;
+  }
+
+  private dropCarried(): void {
+    if (!this.lure?.carried) return;
+    this.lure.carried.destroy();
+    this.lure.carried = null;
+  }
+
+  /** Returns true while the lure is in charge of this dog's movement. */
+  private updateLure(dtMs: number, ctx: BattleContext): boolean {
+    const lure = this.lure;
+    if (!lure) return false;
+    if (ctx.intermission) {
+      this.endLure(ctx);
+      return false;
+    }
+    const dt = dtMs / 1000;
+    const dx = lure.x - this.x;
+    if (Math.abs(dx) > 10) {
+      const speed = this.breed.speed * 1.15 * ctx.state.stats.mods.speed;
+      this.x += Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
+      this.y += (lure.y - this.y) * Math.min(1, dt * 3);
+      this.phase += dt * (speed / 9);
+      this.rig.scaleX = dx < 0 ? -1 : 1;
+      this.mode = 'running';
+      this.biteT = -1;
+    } else {
+      // Arrived: munch away.
+      this.mode = 'attacking';
+      lure.munchMs -= dtMs;
+      if (this.biteT < 0) this.biteT = 0;
+      this.biteT += dtMs / 380;
+      if (this.biteT >= 1) this.biteT = 0;
+      if (Math.random() < dt * 2.5) ctx.fx.hearts1(this.x, this.y - 70 * this.scaleY);
+      if (lure.carried) lure.carried.rotation = Math.sin(this.scene.time.now / 50) * 0.5;
+      if (lure.munchMs <= 0) this.endLure(ctx);
+    }
+    return true;
+  }
+
+  private endLure(ctx: BattleContext): void {
+    if (this.lure?.carried) ctx.fx.sparkle(this.x + 20, this.y - 30, 0xffffff, 6);
+    this.dropCarried();
+    this.lure = null;
+    this.rig.scaleX = 1;
+    this.biteT = -1;
+    this.mode = 'running';
+  }
+
   /** Blasted by water (hose or sprinkler): optional damage and a slide backwards along the ground. */
   soak(amount: number, pushSpeed: number, ctx: BattleContext): void {
     if (!this.alive) return;
@@ -178,6 +249,13 @@ export class Dog extends Phaser.GameObjects.Container {
       this.stunMs -= dtMs;
       this.updateDizzy();
       this.animate(dt, false);
+      this.updateHealthBar(dt);
+      this.setDepth(this.y);
+      return;
+    }
+
+    if (this.alive && this.updateLure(dtMs, ctx)) {
+      this.animate(dt, frenzy);
       this.updateHealthBar(dt);
       this.setDepth(this.y);
       return;
@@ -328,7 +406,7 @@ export class Dog extends Phaser.GameObjects.Container {
       rigX += (Math.random() - 0.5) * 3;
       rigY += (Math.random() - 0.5) * 3;
     }
-    this.rig.setPosition(rigX, rigY + this.hop.y / this.scaleY);
+    this.rig.setPosition(rigX * Math.sign(this.rig.scaleX), rigY + this.hop.y / this.scaleY);
     this.rig.rotation = tilt;
     this.head.rotation = headRot;
     const headKey = dogKey(this.breed.tier, biting ? 'headBite' : 'head');
@@ -372,6 +450,8 @@ export class Dog extends Phaser.GameObjects.Container {
 
   private die(ctx: BattleContext): void {
     this.mode = 'dying';
+    this.dropCarried();
+    this.lure = null;
     this.biteT = -1;
     this.restoreTint();
     const furTint = Phaser.Display.Color.HexStringToColor(this.breed.look.fur).color;

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { createFxTextures } from '../art/fxArt';
 import { createIconTextures } from '../art/iconArt';
 import { createProjectileTextures } from '../art/neighborArt';
+import { createYardTextures } from '../art/yardArt';
 import { createSceneryTextures } from '../art/sceneryArt';
 import { GameState } from '../core/GameState';
 import { DEBUG, exposeForDev } from '../debug';
@@ -31,6 +32,7 @@ export class BootScene extends Phaser.Scene {
     createFxTextures(this);
     createSceneryTextures(this);
     createProjectileTextures(this);
+    createYardTextures(this);
     createIconTextures(this);
 
     this.scene.start('Battle');

@@ -36,6 +36,7 @@ export class Effects {
   private readonly streaks: Emitter;
   private readonly droplets: Emitter;
   private readonly mist: Emitter;
+  private readonly steam: Emitter;
   private readonly all: Emitter[] = [];
 
   private readonly textPool: Phaser.GameObjects.Text[] = [];
@@ -174,6 +175,14 @@ export class Effects {
       alpha: { start: 0.45, end: 0 },
       tint: [0xc8ecff, 0xffffff, 0x9fdcff],
     });
+    this.steam = add(FX.puff, {
+      speedY: { min: -90, max: -40 },
+      speedX: { min: -15, max: 25 },
+      lifespan: { min: 900, max: 1500 },
+      scale: { start: 0.25, end: 1.1 },
+      alpha: { start: 0.4, end: 0 },
+      tint: [0x8a8a92, 0xb0b0b8, 0xd0d0d6],
+    });
   }
 
   set timeScale(v: number) {
@@ -234,6 +243,19 @@ export class Effects {
     this.droplets.setEmitterAngle({ min: angle + 140, max: angle + 220 });
     this.droplets.explode(count, x, y);
     if (Math.random() < 0.5) this.mist.explode(1, x, y);
+  }
+
+  /** Barbecue smoke drifting up. */
+  bbqSmoke(x: number, y: number, count = 1): void {
+    this.steam.explode(count, x, y);
+  }
+
+  /** Green pluses and a soft ring when the neighbor gets health back. */
+  healBurst(x: number, y: number, amount: number): void {
+    this.ring(x, y, 0x5cff8a, 0.3, 2.6, 520);
+    this.stars.setParticleTint([0x5cff8a, 0xb8ffcc, 0xffffff]);
+    this.stars.explode(14, x, y);
+    this.floatText(x, y - 40, `+${formatNumber(amount)}`, '#6dff9a', 34, true);
   }
 
   /** The roar's blast: stacked shock rings out of his mouth and a burst of streaks. */

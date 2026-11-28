@@ -2,7 +2,7 @@
 
 An idle game built with [Phaser 4](https://phaser.io), TypeScript and [Vite](https://vite.dev). Desktop only.
 
-Your kennels on the left release dogs on a cooldown. The dogs charge across the lawn and bite the bad neighbor on the right, who throws junk at them and stomps the ones at his ankles. He also has special attacks: a roar (brul) that dazes nearby dogs, a fire hose (brandslang) that sprays the dogs he aims at backwards in a cone, a sprinkler (sproeier) that fans water over the lawn in front of him and pushes dogs back without hurting them, and a rage (woede) outburst when his meter fills up. Every bite earns bones. Spend bones in the always-visible upgrade panel (click a card or press `1`–`0`). Each time the neighbor is evicted, a tougher and more unhinged version of him gets back up.
+Your kennels on the left release dogs on a cooldown. The dogs charge across the lawn and bite the bad neighbor on the right, who throws junk at them and stomps the ones at his ankles. He also has special attacks: a roar (brul) that dazes nearby dogs, a fire hose (brandslang) that sprays the dogs he aims at backwards in a cone, a sprinkler (sproeier) that fans water over the lawn in front of him and pushes dogs back without hurting them, and a rage (woede) outburst when his meter fills up. He can also get health back: his wife throws a first-aid kit from the window (dogs can snatch it before he picks it up), and he eats sausages off his barbecue while lobbing a spare one onto the lawn to lure dogs away. Every bite earns bones. Spend bones in the always-visible upgrade panel (click a card or press `1`–`0`). Each time the neighbor is evicted, a tougher and more unhinged version of him gets back up.
 
 There are no image files: every texture (dogs, neighbor, kennels, scenery, icons, particles) is drawn at runtime with the Canvas 2D API, and every animation is procedural.
 
@@ -37,7 +37,7 @@ src/
   config/            Pure data and balance: layout, breeds, upgrades, neighbor scaling
   core/              Game state (bones, upgrade levels, save/load), derived stats, typed event bus
   art/               Procedural texture generators (Canvas 2D), one module per subject
-  entities/          Dog, Neighbor, Kennel, Projectile: rigs of part images animated in code
+  entities/          Dog, Neighbor, NeighborYard, Kennel, Projectile: rigs of part images animated in code
   systems/           FrenzySystem and the BattleContext interface entities use
   fx/Effects.ts      Every particle burst, floating number and screen effect
   ui/                HUD, upgrade cards and panel, announcement banner

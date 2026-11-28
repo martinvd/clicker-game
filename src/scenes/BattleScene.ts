@@ -10,6 +10,7 @@ import type { GameState } from '../core/GameState';
 import { Dog } from '../entities/Dog';
 import { Kennel } from '../entities/Kennel';
 import { Neighbor } from '../entities/Neighbor';
+import { NeighborYard } from '../entities/NeighborYard';
 import { Projectile } from '../entities/Projectile';
 import { DEBUG, exposeForDev } from '../debug';
 import { DEPTH, Effects } from '../fx/Effects';
@@ -28,6 +29,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   fx!: Effects;
   dogs: Dog[] = [];
   neighbor: Neighbor | null = null;
+  yard!: NeighborYard;
   intermission = false;
 
   private kennels: Kennel[] = [];
@@ -59,6 +61,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.frenzy = new FrenzySystem(this.state);
 
     this.buildBackdrop();
+    this.yard = new NeighborYard(this, this.fx);
     this.ensureBreedTextures(this.state.levels.breed);
     for (let i = 0; i < this.state.stats.kennels; i++) this.addKennel(false);
     this.spawnNeighbor();
@@ -116,6 +119,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.dogs = this.dogs.filter((d) => d.active);
     for (const dog of this.dogs) dog.update(dt, this);
 
+    this.yard.update(dt);
     this.neighbor?.update(dt, this);
     this.updateProjectiles(dt);
     this.updateAmbience(realDt);
