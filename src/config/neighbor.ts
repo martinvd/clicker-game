@@ -22,8 +22,6 @@ export interface NeighborStats {
   bounty: number;
   /** Rage gained per fraction of max HP lost (2.5 = full after losing 40% HP). */
   rageFromDamage: number;
-  /** Rage gained per second just from being annoyed. */
-  ragePerSecond: number;
   /** How long a rage outburst lasts. */
   rageDurationMs: number;
   /** Time between flailing swings while raging. */
@@ -110,7 +108,6 @@ export function neighborStats(level: number): NeighborStats {
     quickThrowChance: brick ? 0.35 : 0,
     bounty: Math.round(maxHp * 0.6),
     rageFromDamage: 2.5,
-    ragePerSecond: 1 / 30,
     rageDurationMs: Math.min(6500, 4000 + 200 * n),
     rageSwingIntervalMs: Math.max(240, 420 - 15 * n),
     rageSwingDamage: Math.round(throwDamage * 1.2),

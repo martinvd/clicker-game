@@ -283,9 +283,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const dt = dtMs / 1000;
     this.time += dt;
 
-    if (this.alive && this.mode !== 'rising' && this.mode !== 'raging' && !ctx.intermission) {
-      this.rage = Math.min(1, this.rage + this.stats.ragePerSecond * dt);
-    }
     if (this.mode === 'idle' && !ctx.intermission) {
       if (this.rage >= 1) this.startRage(ctx);
       else if (this.kit?.state === 'lying') this.startPickup();
