@@ -35,7 +35,7 @@ export class Dog extends Phaser.GameObjects.Container {
   private dizzyStars: Phaser.GameObjects.Image[] | null = null;
   private stunMs = 0;
   /** Lured away from the fight: run to a spot, then munch (a sausage) or shake (a stolen first-aid kit). */
-  private lure: { x: number; y: number; munchMs: number; carried: Phaser.GameObjects.Image | null } | null = null;
+  private lure: { x: number; y: number; munchMs: number; carried: Phaser.GameObjects.Image | null; home: boolean; inside: boolean } | null = null;
 
   private readonly laneY: number;
   private readonly stopX: number;
@@ -157,12 +157,21 @@ export class Dog extends Phaser.GameObjects.Container {
       return;
     }
     this.dropCarried();
-    this.lure = { x, y, munchMs, carried };
+    this.lure = { x, y, munchMs, carried, home: false, inside: false };
     this.biteT = -1;
     if (carried) {
       carried.setPosition(this.bodyW * 0.36 + 30, this.bodyY - 4).setRotation(0).setScale(carried.scaleX / this.scaleX);
       this.rig.add(carried);
     }
+  }
+
+  /**
+   * Run home with a trophy: into the kennel at (doorX, doorY), and come back out a moment later
+   * as a fresh dog at full health.
+   */
+  runHome(doorX: number, doorY: number, carried: Phaser.GameObjects.Image): void {
+    this.lureTo(doorX, doorY, 700, carried);
+    if (this.lure) this.lure.home = true;
   }
 
   get isLured(): boolean {
@@ -193,6 +202,27 @@ export class Dog extends Phaser.GameObjects.Container {
       this.rig.scaleX = dx < 0 ? -1 : 1;
       this.mode = 'running';
       this.biteT = -1;
+    } else if (lure.home) {
+      // Into the kennel; out again shortly as a fresh dog.
+      if (!lure.inside) {
+        lure.inside = true;
+        this.mode = 'attacking';
+        this.scene.tweens.add({ targets: this, alpha: 0, scale: this.scaleX * 0.6, duration: 220 });
+        ctx.fx.sparkle(this.x, this.y - 30, 0xffe066, 10);
+        ctx.fx.floatText(this.x, this.y - 90, 'BINNEN!', '#ffe066', 26, true);
+      }
+      lure.munchMs -= dtMs;
+      if (lure.munchMs <= 0) {
+        this.dropCarried();
+        this.hp = this.maxHp;
+        this.trailShown = 1;
+        this.scene.tweens.killTweensOf(this);
+        const size = this.breed.scale;
+        this.setAlpha(0).setScale(size * 0.6);
+        this.scene.tweens.add({ targets: this, alpha: 1, scale: size, duration: 260, ease: 'Back.easeOut' });
+        ctx.fx.dust(this.x, this.y, 8);
+        this.endLure(ctx);
+      }
     } else {
       // Arrived: munch away.
       this.mode = 'attacking';

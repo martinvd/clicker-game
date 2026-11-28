@@ -11,11 +11,19 @@ export const YARD = {
   plaster: 'yard-plaster',
   bbq: 'yard-bbq',
   sausage: 'yard-sausage',
+  shed: 'yard-shed',
+  shedDoor: 'yard-shed-door',
+  bat: 'yard-bat',
 } as const;
+
+/** Where the shed's doorway sits inside the shed texture (logical px), so the door can be placed on it. */
+export const SHED_DOORWAY = { x: 14, y: 96, w: 50, h: 150 };
+export const SHED_SIZE = { w: 150, h: 262 };
 
 const OUTLINE = 'rgba(30,12,10,0.92)';
 
 export function createYardTextures(scene: Phaser.Scene): void {
+  createShedTextures(scene);
   // The neighbor's wife: curlers, cat-eye glasses, flowery dressing gown, waving a plaster.
   makeTexture(scene, YARD.wife, 96, 92, (c) => {
     // Gown and shoulders.
@@ -175,6 +183,155 @@ export function createYardTextures(scene: Phaser.Scene): void {
   makeTexture(scene, YARD.sausage, 40, 16, (c) => {
     c.translate(20, 8);
     drawSausage(c);
+  });
+}
+
+function drawPlanks(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, base: string, skewTop = 0): void {
+  const w = 12;
+  for (let x = x0, i = 0; x < x1; x += w, i++) {
+    c.fillStyle = i % 3 === 0 ? base : i % 3 === 1 ? shadeHex(base, 0.9) : shadeHex(base, 1.06);
+    const top = y0 + ((x - x0) / (x1 - x0)) * skewTop;
+    c.fillRect(x, top, Math.min(w, x1 - x), y1 - top);
+    c.strokeStyle = 'rgba(30,12,6,0.55)';
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(x, top);
+    c.lineTo(x, y1);
+    c.stroke();
+    // Knots and grain.
+    c.strokeStyle = 'rgba(40,18,8,0.25)';
+    c.beginPath();
+    c.moveTo(x + 4, top + 20 + i * 13 % 60);
+    c.lineTo(x + 5, top + 70 + i * 17 % 80);
+    c.stroke();
+  }
+}
+
+function shadeHex(hex: string, f: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(v * f)));
+  return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
+}
+
+/** The garden shed in three-quarter view: the side wall with the doorway faces the lawn. */
+export function createShedTextures(scene: Phaser.Scene): void {
+  const { w, h } = SHED_SIZE;
+  makeTexture(scene, YARD.shed, w, h, (c) => {
+    // Side wall (with the doorway) and the front gable end.
+    const side: Array<[number, number]> = [[4, 70], [78, 52], [78, 258], [4, 258]];
+    const front: Array<[number, number]> = [[78, 52], [146, 70], [146, 258], [78, 258]];
+    outlined(c, [() => poly(c, side), () => poly(c, front)], '#6b4a2e', OUTLINE, 2.5);
+    c.save();
+    poly(c, side);
+    c.clip();
+    drawPlanks(c, 4, 52, 78, 258, '#8a6038');
+    c.restore();
+    c.save();
+    poly(c, front);
+    c.clip();
+    drawPlanks(c, 78, 52, 146, 258, '#6e4a2a');
+    c.restore();
+    // Roof: tar paper with a crooked edge.
+    outlined(c, [() => poly(c, [[0, 74], [40, 18], [112, 4], [150, 70], [78, 54]])], linear(c, 0, 4, 0, 74, [[0, '#3a3a44'], [1, '#22222a']]), OUTLINE, 2.5);
+    c.strokeStyle = 'rgba(255,255,255,0.08)';
+    c.lineWidth = 2;
+    for (let i = 1; i < 4; i++) {
+      c.beginPath();
+      c.moveTo(i * 18, 74 - i * 16);
+      c.lineTo(78 + i * 10, 54 - i * 14);
+      c.stroke();
+    }
+    // Dark doorway.
+    const d = SHED_DOORWAY;
+    c.fillStyle = '#140c08';
+    c.fillRect(d.x, d.y, d.w, d.h);
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 3;
+    c.strokeRect(d.x, d.y, d.w, d.h);
+    // A dusty little window on the front.
+    outlined(c, [() => c.rect(96, 110, 34, 30)], '#2a3a40', OUTLINE, 2);
+    c.fillStyle = 'rgba(200,220,210,0.2)';
+    c.fillRect(98, 112, 14, 12);
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(113, 110);
+    c.lineTo(113, 140);
+    c.moveTo(96, 125);
+    c.lineTo(130, 125);
+    c.stroke();
+    // A rake leaning on the wall.
+    c.strokeStyle = '#a07a40';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(136, 256);
+    c.lineTo(126, 160);
+    c.stroke();
+    c.strokeStyle = '#7a7a80';
+    c.beginPath();
+    c.moveTo(118, 162);
+    c.lineTo(134, 158);
+    c.stroke();
+  });
+
+  // The door, hinged on its left edge.
+  makeTexture(scene, YARD.shedDoor, SHED_DOORWAY.w, SHED_DOORWAY.h, (c, dw, dh) => {
+    outlined(c, [() => c.rect(1, 1, dw - 2, dh - 2)], '#9a6c3e', OUTLINE, 2);
+    c.save();
+    c.beginPath();
+    c.rect(1, 1, dw - 2, dh - 2);
+    c.clip();
+    drawPlanks(c, 1, 1, dw - 1, dh - 1, '#9a6c3e');
+    c.restore();
+    // Z-brace and a handle.
+    c.strokeStyle = '#5a3a1e';
+    c.lineWidth = 6;
+    c.beginPath();
+    c.moveTo(4, 24);
+    c.lineTo(dw - 4, 24);
+    c.lineTo(4, dh - 24);
+    c.lineTo(dw - 4, dh - 24);
+    c.stroke();
+    c.fillStyle = '#c8c8d0';
+    ellipse(c, dw - 9, dh / 2, 3.5, 3.5);
+    c.fill();
+  });
+
+  // Wooden baseball bat, pointing down: knob and taped grip at the top, barrel at the bottom.
+  makeTexture(scene, YARD.bat, 22, 132, (c) => {
+    outlined(c, [
+      () => ellipse(c, 11, 5, 7, 4),
+      () => {
+        c.beginPath();
+        c.moveTo(8, 6);
+        c.lineTo(14, 6);
+        c.lineTo(15.5, 50);
+        c.quadraticCurveTo(20, 80, 20, 118);
+        c.quadraticCurveTo(20, 129, 11, 129);
+        c.quadraticCurveTo(2, 129, 2, 118);
+        c.quadraticCurveTo(2, 80, 6.5, 50);
+        c.closePath();
+      },
+    ], linear(c, 2, 0, 20, 0, [[0, '#b07a3c'], [0.35, '#f0c88a'], [0.6, '#d9a25c'], [1, '#8a5a26']]), OUTLINE, 2);
+    // Grip tape.
+    c.fillStyle = '#2a2a30';
+    c.fillRect(7.6, 8, 6.8, 32);
+    c.strokeStyle = 'rgba(255,255,255,0.25)';
+    c.lineWidth = 1;
+    for (let y = 10; y < 40; y += 4) {
+      c.beginPath();
+      c.moveTo(7.6, y);
+      c.lineTo(14.4, y + 2);
+      c.stroke();
+    }
+    // Scuffs on the barrel.
+    c.strokeStyle = 'rgba(80,40,10,0.45)';
+    for (const [y, l] of [[90, 5], [104, 7], [116, 4]] as const) {
+      c.beginPath();
+      c.moveTo(8, y);
+      c.lineTo(8 + l, y + 1);
+      c.stroke();
+    }
   });
 }
 

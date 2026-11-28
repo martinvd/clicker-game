@@ -8,7 +8,7 @@ import { neighborLook, neighborStats, type NeighborLook, type NeighborStats } fr
 import type { BattleContext } from '../systems/BattleContext';
 import type { Dog } from './Dog';
 
-type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'healing' | 'grilling' | 'raging' | 'dying' | 'gone';
+type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'healing' | 'grilling' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
 
 /** Rig anchor points, in logical pixels relative to his feet. */
 const RIG = {
@@ -54,6 +54,11 @@ interface Decoy {
   t: number;
   msLeft: number;
 }
+
+/** Walking speed on his way to and from the shed. */
+const WALK_SPEED = 230;
+/** Half-width of the area a two-handed bat slam hits around the impact point. */
+const BAT_SLAM_RADIUS = 230;
 
 /** Stream is drawn above the actors (450..620) but below floating text. */
 const STREAM_DEPTH = 1900;
@@ -105,6 +110,20 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private plasters = 0;
   private grillFlared = false;
   private grillHealed = 0;
+  private hasBat = false;
+  private batTimer: number;
+  private batAttacksLeft = 0;
+  private batAttackTimer = 0;
+  private batMove: 'swing' | 'slam' | 'whirl' = 'swing';
+  private whirlTick = 0;
+  private smearFrom = 0;
+  private tripPhase: 'walkOut' | 'inside' | 'walkBack' = 'walkOut';
+  private tripReturning = false;
+  private tripMs = 0;
+  /** 1 facing left (towards the dogs), -1 facing right; in between while spinning. */
+  private turn = 1;
+  private readonly homeX: number;
+  private readonly homeY: number;
   private hoseMs = 0;
   private hoseTarget: Dog | null = null;
   /** Current spray direction (arm rotation), eased towards the target. */
@@ -125,6 +144,9 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.hoseTimer = this.stats.hoseIntervalMs * 0.75;
     this.wifeTimer = this.stats.wifeIntervalMs * 0.3;
     this.bbqTimer = this.stats.bbqIntervalMs * 0.4;
+    this.batTimer = this.stats.batIntervalMs * 0.5;
+    this.homeX = x;
+    this.homeY = y;
 
     createNeighborTextures(scene, level, this.look);
     const P = NEIGHBOR_PARTS;
@@ -158,7 +180,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
   /** Dogs may only bite once he is on his feet. */
   get targetable(): boolean {
-    return this.alive && this.mode !== 'rising';
+    return this.alive && this.mode !== 'rising' && !(this.mode === 'shedTrip' && this.tripPhase === 'inside');
   }
 
   get isGone(): boolean {
@@ -217,6 +239,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.legs[0].rotation = this.legs[1].rotation = 0;
     this.endHose();
     this.clearYardProps();
+    this.hasBat = false;
+    this.hideBat();
+    this.turn = 1;
+    this.stream.clear();
     const flicker = this.scene.time.addEvent({
       delay: 70,
       repeat: 12,
@@ -271,6 +297,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.mode === 'hosing') this.updateHose(dtMs, ctx);
     if (this.mode === 'healing') this.updatePickup(dtMs, ctx);
     if (this.mode === 'grilling') this.updateGrill(dtMs, ctx);
+    if (this.mode === 'shedTrip') this.updateShedTrip(dtMs, ctx);
+    if (this.mode === 'batting') this.updateBatting(dtMs, ctx);
     if (this.alive) {
       this.updateKit(dtMs, ctx);
       this.updateDecoys(dtMs);
@@ -294,7 +322,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.wifeTimer = this.stats.wifeIntervalMs;
       ctx.yard.callWife((x, y) => this.catchKitThrow(x, y));
     }
-    if (this.bbqTimer <= 0 && health < this.stats.bbqHpThreshold) {
+    if (this.bbqTimer <= 0 && health < this.stats.bbqHpThreshold && !this.hasBat) {
       this.bbqTimer = this.stats.bbqIntervalMs;
       this.mode = 'grilling';
       this.actionT = 0;
@@ -309,6 +337,18 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.actionT = 0;
       this.released = false;
       this.roarTimer = this.stats.roarIntervalMs;
+      return;
+    }
+    // With the bat in hand he only fights with the bat.
+    if (this.hasBat) {
+      this.batAttackTimer -= dtMs;
+      if (this.batAttackTimer <= 0 && this.dogsInBatRange(ctx).length > 0) this.startBatMove(ctx);
+      return;
+    }
+    this.batTimer -= dtMs;
+    if (this.batTimer <= 0) {
+      this.batTimer = this.stats.batIntervalMs;
+      this.startShedTrip(false);
       return;
     }
     const target = this.hoseTimer <= 0 ? pickHoseTarget(ctx.dogs, this.x) : null;
@@ -395,6 +435,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.rig.setY(0).setRotation(0);
       this.armFront.rotation = this.armBack.rotation = 0;
       this.throwTimer = 900;
+      if (this.hasBat) this.showBat();
       ctx.fx.dust(this.x, this.y, 16);
     }
   }
@@ -587,6 +628,287 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.hoseTube.clear().setVisible(false);
     this.stream.clear().setVisible(false);
     this.hoseTarget = null;
+  }
+
+  // ---------- the baseball bat ----------
+
+  private showBat(): void {
+    this.held.setTexture(YARD.bat).setOrigin(0.5, 0.08).setScale(artScale(1.25)).setVisible(true);
+  }
+
+  private hideBat(): void {
+    this.held.setTexture(projectileKey(this.stats.projectile)).setOrigin(0.5).setScale(artScale(1.1)).setVisible(false);
+  }
+
+  /** Off to the shed: to fetch the bat, or (returning) to put it back. */
+  private startShedTrip(returning: boolean): void {
+    this.mode = 'shedTrip';
+    this.tripPhase = 'walkOut';
+    this.tripReturning = returning;
+    this.tripMs = 0;
+  }
+
+  private updateShedTrip(dtMs: number, ctx: BattleContext): void {
+    const dt = dtMs / 1000;
+    const door = ctx.yard.shedDoorway;
+    if (this.tripPhase === 'walkOut' || this.tripPhase === 'walkBack') {
+      const out = this.tripPhase === 'walkOut';
+      const tx = out ? door.x : this.homeX;
+      const ty = out ? door.y : this.homeY;
+      const dx = tx - this.x;
+      const step = WALK_SPEED * dt;
+      this.turn = dx > 0 ? -1 : 1;
+      this.x += Math.sign(dx) * Math.min(Math.abs(dx), step);
+      this.y += (ty - this.y) * Math.min(1, dt * 4);
+      this.setDepth(this.y + 5);
+      // A stomping walk: legs swing, body bobs, arms pump.
+      const w = this.time * 11;
+      this.legs[0].rotation = Math.sin(w) * 0.32;
+      this.legs[1].rotation = -Math.sin(w) * 0.32;
+      this.rig.y = -Math.abs(Math.sin(w)) * 8;
+      this.armBack.rotation = Math.sin(w) * 0.35;
+      if (!this.hasBat) this.armFront.rotation = -Math.sin(w) * 0.35;
+      if (Math.abs(dx) < 2) {
+        this.rig.y = 0;
+        this.legs[0].rotation = this.legs[1].rotation = 0;
+        if (out) {
+          this.tripPhase = 'inside';
+          this.tripMs = this.tripReturning ? 600 : 1500;
+          ctx.yard.openShed();
+          this.scene.tweens.add({ targets: this, alpha: 0, duration: 220 });
+          if (!this.tripReturning) ctx.yard.rattleShed(1300);
+        } else {
+          this.turn = 1;
+          this.mode = 'idle';
+          this.armFront.rotation = this.armBack.rotation = 0;
+          this.throwTimer = Math.max(this.throwTimer, 500);
+        }
+      }
+      return;
+    }
+    // Inside the shed.
+    this.tripMs -= dtMs;
+    if (this.tripMs <= 0) {
+      if (this.tripReturning) {
+        this.hasBat = false;
+        this.hideBat();
+      } else {
+        this.hasBat = true;
+        this.showBat();
+        this.batAttacksLeft = this.stats.batAttacks;
+        this.batAttackTimer = 500;
+        ctx.fx.floatText(door.x - 40, door.y - 300 * this.stats.scale, 'HAHA, MIJN KNUPPEL!', '#ffb02e', 28, true);
+        this.yellMs = 700;
+      }
+      this.scene.tweens.add({ targets: this, alpha: 1, duration: 200 });
+      this.scene.time.delayedCall(350, () => ctx.yard.closeShed());
+      this.tripPhase = 'walkBack';
+    }
+  }
+
+  /** Dogs close enough to be reached with the bat. */
+  private dogsInBatRange(ctx: BattleContext): Dog[] {
+    const reach = this.stats.batReach * this.stats.scale;
+    return ctx.dogs.filter((d) => d.alive && !d.isLured && d.x > this.x - reach && d.x < this.x + 60);
+  }
+
+  private startBatMove(ctx: BattleContext): void {
+    const inRange = this.dogsInBatRange(ctx);
+    // A dog in range might snatch the bat right out of his hands before he swings.
+    if (Math.random() < this.stats.batStealChance) {
+      this.loseBat(inRange.sort((a, b) => b.x - a.x)[0], ctx);
+      return;
+    }
+    const near = inRange.length;
+    const r = Math.random();
+    this.batMove = near >= 4 && r < 0.35 ? 'whirl' : near >= 2 && r < 0.7 ? 'slam' : 'swing';
+    this.mode = 'batting';
+    this.actionT = 0;
+    this.released = false;
+    this.whirlTick = 0;
+    this.smearFrom = this.armFront.rotation;
+    if (this.batMove === 'whirl') ctx.fx.floatText(this.x - 60, this.y - 360 * this.stats.scale, 'WOEOESJ!', '#ffe066', 30, true);
+  }
+
+  private updateBatting(dtMs: number, ctx: BattleContext): void {
+    if (this.batMove === 'swing') this.updateBatSwing(dtMs, ctx);
+    else if (this.batMove === 'slam') this.updateBatSlam(dtMs, ctx);
+    else this.updateWhirlwind(dtMs, ctx);
+    if (this.actionT >= 1) this.finishBatMove();
+  }
+
+  /** A full baseball swing: load up behind the shoulder, rotate through, follow through. */
+  private updateBatSwing(dtMs: number, ctx: BattleContext): void {
+    const t = (this.actionT += dtMs / 950);
+    const WIND = 0.42, HIT = 0.56;
+    let a: number;
+    if (t < WIND) {
+      const k = Phaser.Math.Easing.Cubic.Out(t / WIND);
+      a = -2.35 * k;
+      this.rig.rotation = 0.12 * k;
+      this.armBack.rotation = 0.5 * k;
+      this.legs[0].rotation = -0.1 * k;
+    } else if (t < HIT) {
+      const k = Phaser.Math.Easing.Cubic.In((t - WIND) / (HIT - WIND));
+      a = -2.35 + 4.45 * k;
+      this.rig.rotation = 0.12 - 0.28 * k;
+      this.armBack.rotation = 0.5 - 1.6 * k;
+      this.legs[0].rotation = -0.1 - 0.15 * k;
+    } else {
+      const k = (t - HIT) / (1 - HIT);
+      a = k < 0.3 ? 2.1 + 0.4 * (k / 0.3) : 2.5 * (1 - Phaser.Math.Easing.Quadratic.InOut((k - 0.3) / 0.7));
+      this.rig.rotation = -0.16 * (1 - k);
+      this.armBack.rotation = -1.1 * (1 - k);
+      this.legs[0].rotation = -0.25 * (1 - k);
+    }
+    this.armFront.rotation = a;
+    if (t >= WIND && t < HIT + 0.04) this.drawSmear(this.smearFrom, a);
+    else this.stream.clear().setVisible(false);
+    this.smearFrom = a;
+    if (t > WIND - 0.08 && t < WIND) this.yellMs = Math.max(this.yellMs, 80);
+
+    if (!this.released && a >= 0.9) {
+      this.released = true;
+      const reach = this.stats.batReach * this.stats.scale;
+      let hit = 0;
+      for (const dog of ctx.dogs) {
+        if (!dog.alive || dog.x < this.x - reach || dog.x > this.x + 60) continue;
+        hit++;
+        dog.takeDamage(this.stats.batSwingDamage, ctx, 620 + Math.random() * 200, 1 + Math.random() * 0.3);
+        ctx.fx.biteImpact(dog.x + 10, dog.y - 40, true, false);
+      }
+      if (hit) {
+        ctx.fx.floatText(this.x - reach * 0.6, this.y - 220, 'BONK!', '#ffffff', 40, true);
+        this.scene.cameras.main.shake(200, 0.011);
+      } else {
+        this.scene.cameras.main.shake(80, 0.003);
+      }
+    }
+  }
+
+  /** Both hands on the bat, high over his head, and down into the lawn. */
+  private updateBatSlam(dtMs: number, ctx: BattleContext): void {
+    const t = (this.actionT += dtMs / 1250);
+    const UP = 0.46, DOWN = 0.56;
+    if (t < UP) {
+      const k = Phaser.Math.Easing.Cubic.Out(t / UP);
+      this.armFront.rotation = -2.95 * k;
+      this.armBack.rotation = 2.95 * k;
+      this.rig.rotation = 0.08 * k;
+      this.rig.y = -10 * k;
+      this.yellMs = Math.max(this.yellMs, t > UP - 0.1 ? 80 : 0);
+    } else if (t < DOWN) {
+      const k = Phaser.Math.Easing.Cubic.In((t - UP) / (DOWN - UP));
+      const a = -2.95 + 3.75 * k;
+      this.drawSmear(this.armFront.rotation, a);
+      this.armFront.rotation = a;
+      this.armBack.rotation = 2.95 - 2.2 * k;
+      this.rig.rotation = 0.08 - 0.3 * k;
+      this.rig.y = -10 + 22 * k;
+    } else {
+      this.stream.clear().setVisible(false);
+      const k = Math.max(0, (t - 0.8) / 0.2);
+      this.armFront.rotation = 0.8 * (1 - k);
+      this.armBack.rotation = 0.75 * (1 - k);
+      this.rig.rotation = -0.22 * (1 - k);
+      this.rig.y = 12 * (1 - k);
+    }
+
+    if (!this.released && t >= DOWN) {
+      this.released = true;
+      const tip = this.handWorld(RIG.hand + 150);
+      const ix = tip.x;
+      const iy = this.y;
+      ctx.fx.shockwave(ix, iy, 0xffd23f);
+      ctx.fx.ring(ix, iy, 0xffffff, 0.2, 3.4, 420, 0.3);
+      ctx.fx.dust(ix, iy, 24);
+      ctx.fx.floatText(ix, iy - 140, 'KRAK!', '#ffe066', 46, true);
+      this.scene.cameras.main.shake(340, 0.018);
+      for (const dog of ctx.dogs) {
+        if (!dog.alive) continue;
+        if (Math.abs(dog.x - ix) > BAT_SLAM_RADIUS || Math.abs(dog.y - iy) > 110) continue;
+        dog.takeDamage(this.stats.batSlamDamage, ctx, 340 + Math.random() * 160, 1.8 + Math.random() * 0.4);
+      }
+    }
+  }
+
+  /** Spinning on the spot with the bat held out: everything in reach gets swatted, again and again. */
+  private updateWhirlwind(dtMs: number, ctx: BattleContext): void {
+    const t = (this.actionT += dtMs / 1900);
+    const spin = Phaser.Math.Easing.Sine.InOut(Math.min(1, t)) * Math.PI * 2 * 4;
+    this.turn = Math.cos(spin);
+    const k = Math.min(1, t / 0.12, (1 - t) / 0.12);
+    this.armFront.rotation = 1.6 * k;
+    this.armBack.rotation = -1.4 * k;
+    this.rig.y = -Math.abs(Math.sin(spin * 2)) * 10 * k;
+    this.legs[0].rotation = Math.sin(spin * 2) * 0.25 * k;
+    this.legs[1].rotation = -Math.sin(spin * 2) * 0.25 * k;
+    this.yellMs = Math.max(this.yellMs, 60);
+    if (Math.random() < dtMs / 50) ctx.fx.dust(this.x + Phaser.Math.Between(-120, 120), this.y, 1);
+
+    this.whirlTick -= dtMs;
+    if (t > 0.1 && t < 0.92 && this.whirlTick <= 0) {
+      this.whirlTick = 220;
+      const reach = this.stats.batReach * this.stats.scale;
+      ctx.fx.ring(this.x, this.y - 10, 0xfff0c0, 0.4, (reach / 64) * 1.2, 260, 0.3);
+      for (const dog of ctx.dogs) {
+        if (!dog.alive || Math.abs(dog.x - this.x) > reach || Math.abs(dog.y - this.y) > 120) continue;
+        dog.takeDamage(this.stats.batWhirlDamage, ctx, 480 + Math.random() * 160, 0.9);
+        ctx.fx.biteImpact(dog.x + 10, dog.y - 40, false, false);
+      }
+    }
+  }
+
+  /** A motion smear behind the bat during the fast part of a swing. */
+  private drawSmear(fromA: number, toA: number): void {
+    const g = this.stream;
+    g.clear().setVisible(true);
+    const sx = this.x + RIG.shoulderFront.x * this.scaleX;
+    const sy = this.y + (this.rig.y + RIG.shoulderFront.y) * this.scaleY;
+    const inner = (RIG.hand + 20) * this.stats.scale;
+    const outer = (RIG.hand + 165) * this.stats.scale;
+    const steps = 8;
+    const pts: Phaser.Math.Vector2[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const a = fromA + ((toA - fromA) * i) / steps;
+      pts.push(new Phaser.Math.Vector2(sx - Math.sin(a) * outer * this.turn, sy + Math.cos(a) * outer));
+    }
+    for (let i = steps; i >= 0; i--) {
+      const a = fromA + ((toA - fromA) * i) / steps;
+      pts.push(new Phaser.Math.Vector2(sx - Math.sin(a) * inner * this.turn, sy + Math.cos(a) * inner));
+    }
+    g.fillStyle(0xffffff, 0.35);
+    g.fillPoints(pts, true);
+  }
+
+  private finishBatMove(): void {
+    this.mode = 'idle';
+    this.turn = 1;
+    this.stream.clear().setVisible(false);
+    this.rig.setRotation(0).setY(0);
+    this.armFront.rotation = this.armBack.rotation = 0;
+    this.legs[0].rotation = this.legs[1].rotation = 0;
+    this.batAttacksLeft--;
+    this.batAttackTimer = this.stats.batAttackIntervalMs;
+    if (this.batAttacksLeft <= 0) this.startShedTrip(true);
+  }
+
+  /** A dog snatches the bat and runs home with it. That makes him furious. */
+  private loseBat(thief: Dog, ctx: BattleContext): void {
+    const hand = this.handWorld(RIG.hand + 60);
+    this.hasBat = false;
+    this.hideBat();
+    this.batTimer = this.stats.batIntervalMs;
+    const bat = this.scene.add.image(hand.x, hand.y, YARD.bat).setScale(artScale(0.9));
+    const door = ctx.kennelDoorNear(thief.y);
+    thief.runHome(door.x, door.y, bat);
+    bat.setRotation(-1.45);
+    ctx.fx.floatText(thief.x, thief.y - 90, 'GEJAT!', '#ffe066', 32, true);
+    ctx.fx.floatText(this.x - 110 * this.stats.scale, this.y - 330 * this.stats.scale, 'MIJN KNUPPEL!!', '#ff4040', 30, true);
+    ctx.fx.sparkle(thief.x, thief.y - 40, 0xffe066, 10);
+    this.yellMs = 900;
+    this.rage = Math.min(1, this.rage + this.stats.batStealRage);
+    this.flashMs = 120;
   }
 
   // ---------- getting health back ----------
@@ -911,6 +1233,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
   }
 
   private animate(dt: number, ctx: BattleContext): void {
+    if (this.alive) this.scaleX = this.stats.scale * this.turn;
     const t = this.time;
     const rage = this.look.rage;
     const raging = this.mode === 'raging';
@@ -932,7 +1255,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.held.visible) {
       const a = this.armFront.rotation;
       const armLen = this.armFront.scaleY / artScale();
-      const reach = (this.mode === 'hosing' ? RIG.hand + 22 : RIG.hand + 6) * armLen;
+      const reach = (this.mode === 'hosing' ? RIG.hand + 22 : this.hasBat ? RIG.hand - 6 : RIG.hand + 6) * armLen;
       this.held.setPosition(RIG.shoulderFront.x - Math.sin(a) * reach, RIG.shoulderFront.y + Math.cos(a) * reach);
       this.held.rotation = a;
       if (this.mode === 'grilling') {
@@ -942,7 +1265,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       }
     }
     // Legs plant firmly; a little stance shift while busy.
-    const steppingIn = this.mode === 'throwing' && this.stats.projectile === 'brick';
+    const steppingIn = (this.mode === 'throwing' && this.stats.projectile === 'brick') || this.mode === 'shedTrip' || this.mode === 'batting';
     if (!raging && !steppingIn) {
       this.legs[0].rotation = busy ? -0.08 : 0;
       this.legs[1].rotation = busy ? 0.06 : 0;

@@ -96,6 +96,12 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     if (killed) this.onNeighborDefeated(n);
   }
 
+  kennelDoorNear(y: number): { x: number; y: number } {
+    let best = this.kennels[0];
+    for (const k of this.kennels) if (Math.abs(k.doorY - y) < Math.abs(best.doorY - y)) best = k;
+    return { x: best.doorX, y: best.doorY };
+  }
+
   throwAt(fromX: number, fromY: number, target: Dog): void {
     const n = this.neighbor;
     if (!n) return;
