@@ -237,7 +237,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.scene.cameras.main.flash(160, 255, 40, 40);
     ctx.fx.shockwave(this.x, this.y, 0xff1a1a);
     ctx.fx.flameBurst(this.x, this.centerY, 30);
-    ctx.state.events.emit('banner', { title: 'WOEDE!!!', subtitle: `${this.stats.name} ontploft`, color: 0xff2a2a });
+    ctx.state.events.emit('banner', { title: 'RAGE MODE!!!', subtitle: `${this.stats.name} snapped`, color: 0xff2a2a });
   }
 
   /** Arms windmilling, hopping and spinning, swatting away every dog in reach. */
@@ -432,8 +432,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
   }
 }
 
-/** What he screams during a fit of rage (woede). */
-const SHOUTS = ['GRAAAAH!', 'WEG!!', 'MIJN GAZON!', 'AAARGH!', 'OPROTTEN!', 'RAAAH!', 'GRRRR!'];
+/** What he screams during a fit of rage. Kept family friendly. */
+const SHOUTS = ['GRAAAAH!', 'SHOO!!', 'GET OFF MY LAWN!', 'AAARGH!', 'BAD DOGS!', 'RAAAH!', 'GRRRR!'];
 
 /** Prefer dogs closest to him, with some randomness so throws spread over the pack. */
 function pickTargets(dogs: readonly Dog[], count: number): Dog[] {
