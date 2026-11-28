@@ -28,8 +28,10 @@ const ROAR_RELEASE = 0.32;
 /** Fire hose: grab the hose, spray, put it away. */
 const HOSE_WINDUP_MS = 450;
 const HOSE_RECOVER_MS = 350;
-/** The hose can't reach dogs closer to him than this (they are under the nozzle). */
-const HOSE_MIN_REACH = 230;
+/** Dogs this far behind the nozzle tip (right at his feet) still get the full jet. */
+const HOSE_UNDER_NOZZLE = 90;
+/** Dogs this close to where the jet hits the lawn are blasted too. */
+const HOSE_SPLASH_RADIUS = 100;
 /** Eating a sausage off the barbecue, and catching the first-aid kit his wife throws. */
 const GRILL_MS = 2600;
 const PIZZA_EAT_MS = 1900;
@@ -591,9 +593,11 @@ export class Neighbor extends Phaser.GameObjects.Container {
       const dx = dog.x - tip.x;
       const dy = dog.y - 30 - tip.y;
       const along = dx * dirX + dy * dirY;
-      if (along <= 0 || along > len + 60) continue;
       const across = Math.abs(dx * nx + dy * ny);
-      if (across > 30 + spread * along) continue;
+      // In the jet (dogs right under the nozzle count too), or in the splash where it hits the lawn.
+      const inJet = along > -HOSE_UNDER_NOZZLE && along <= len + 60 && across <= Math.max(55, 30 + spread * along);
+      const inSplash = Math.hypot(dog.x - endX, dog.y - 30 - endY) < HOSE_SPLASH_RADIUS;
+      if (!inJet && !inSplash) continue;
       // Every dog it hits gets blasted well back across the lawn.
       dog.soak(this.stats.hoseDps * dt, this.stats.hosePushSpeed, ctx);
       if (splashNow) ctx.fx.waterSplash(dog.x + 10, dog.y - 30, angleDeg, 3);
@@ -1351,12 +1355,11 @@ const PIZZA_WORDS = ['MMMM, PIZZA!', 'NOG EEN PUNTJE!', 'SMULLEN!'];
 /** What he screams during a fit of rage (woede). Kept family friendly. */
 const SHOUTS = ['GRAAAAH!', 'WEG!!', 'MIJN GAZON!', 'AAARGH!', 'FOEI!', 'STOUTE HONDEN!', 'GRRRR!'];
 
-/** Aim the hose at the front line: the dog closest to him, within reach. */
+/** Aim the hose at the front line: the dog closest to him. */
 function pickHoseTarget(dogs: readonly Dog[], fromX: number): Dog | null {
   let best: Dog | null = null;
   for (const d of dogs) {
-    // Dogs right at his feet are under the nozzle, so the front line starts a step in front of him.
-    if (d.alive && d.x > fromX - 760 && d.x < fromX - HOSE_MIN_REACH && (!best || d.x > best.x)) best = d;
+    if (d.alive && d.x > fromX - 760 && (!best || d.x > best.x)) best = d;
   }
   return best;
 }
