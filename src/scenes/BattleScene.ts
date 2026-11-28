@@ -1,0 +1,347 @@
+import Phaser from 'phaser';
+import { createDogTextures, dogKey } from '../art/dogArt';
+import { FX } from '../art/fxArt';
+import { SCENERY } from '../art/sceneryArt';
+import { BREEDS } from '../config/breeds';
+import { GAME_HEIGHT, GAME_WIDTH, KENNEL_SLOTS, LAWN, NEIGHBOR_POS, PANEL_TOP } from '../config/layout';
+import { UPGRADE_BY_ID, type UpgradeId } from '../config/upgrades';
+import { formatNumber } from '../core/format';
+import type { GameState } from '../core/GameState';
+import { Dog } from '../entities/Dog';
+import { Kennel } from '../entities/Kennel';
+import { Neighbor } from '../entities/Neighbor';
+import { Projectile } from '../entities/Projectile';
+import { DEBUG, exposeForDev } from '../debug';
+import { DEPTH, Effects } from '../fx/Effects';
+import type { BattleContext } from '../systems/BattleContext';
+import { FrenzySystem } from '../systems/FrenzySystem';
+
+/** Bones earned per point of damage dealt, before Bone Hoarder. */
+const BONES_PER_DAMAGE = 0.5;
+
+/**
+ * The battlefield: kennels on the left, the neighbor on the right, dogs in between.
+ * Owns the simulation loop and implements BattleContext for the entities.
+ */
+export class BattleScene extends Phaser.Scene implements BattleContext {
+  state!: GameState;
+  fx!: Effects;
+  dogs: Dog[] = [];
+  neighbor: Neighbor | null = null;
+  intermission = false;
+
+  private kennels: Kennel[] = [];
+  private projectiles: Projectile[] = [];
+  private frenzy!: FrenzySystem;
+  private rageOverlay!: Phaser.GameObjects.Rectangle;
+  private frenzyOverlay!: Phaser.GameObjects.Image;
+  private windowGlow!: Phaser.GameObjects.Image;
+  private clouds: Phaser.GameObjects.Image[] = [];
+  private lastDogCount = -1;
+  private slowmo = { factor: 1, realMsLeft: 0 };
+
+  constructor() {
+    super('Battle');
+  }
+
+  get frenzyActive(): boolean {
+    return this.frenzy.active;
+  }
+
+  create(): void {
+    this.state = this.registry.get('state') as GameState;
+    this.dogs = [];
+    this.kennels = [];
+    this.projectiles = [];
+    this.fx = new Effects(this);
+    this.frenzy = new FrenzySystem(this.state);
+
+    this.buildBackdrop();
+    this.ensureBreedTextures(this.state.levels.breed);
+    for (let i = 0; i < this.state.stats.kennels; i++) this.addKennel(false);
+    this.spawnNeighbor();
+    this.setupCamera();
+    this.bindEvents();
+
+    this.time.addEvent({ delay: 10_000, loop: true, callback: () => this.state.save() });
+    exposeForDev('battle', this);
+    exposeForDev('Dog', Dog);
+    exposeForDev('BREEDS', BREEDS);
+  }
+
+  // ---------- BattleContext ----------
+
+  damageNeighbor(amount: number, crit: boolean, x: number, y: number): void {
+    const n = this.neighbor;
+    if (!n || !n.targetable) return;
+    const dealt = Math.min(amount, n.hp);
+    const killed = n.takeDamage(amount);
+    const bones = dealt * BONES_PER_DAMAGE * this.state.stats.boneMultiplier;
+    this.state.addBones(bones);
+    this.fx.biteImpact(x, y, crit, this.frenzyActive);
+    this.fx.damageNumber(x, y - 20, amount, crit);
+    this.fx.bonesFly(x, y, crit ? 3 : 1, crit);
+    if (crit) this.cameras.main.shake(80, 0.003);
+    this.state.events.emit('neighbor:damaged', { hp: n.hp, maxHp: n.stats.maxHp, amount, crit });
+    if (killed) this.onNeighborDefeated(n);
+  }
+
+  throwAt(fromX: number, fromY: number, target: Dog): void {
+    const n = this.neighbor;
+    if (!n) return;
+    const lead = target.isEngaged ? 0 : 40;
+    const to = new Phaser.Math.Vector2(target.x + lead + Phaser.Math.Between(-10, 10), target.y - 16);
+    this.projectiles.push(new Projectile(this, new Phaser.Math.Vector2(fromX, fromY), to, n.stats.projectile, n.stats.throwDamage));
+  }
+
+  // ---------- loop ----------
+
+  update(_time: number, deltaMs: number): void {
+    const realDt = Math.min(deltaMs, 50);
+    this.updateSlowmo(realDt);
+    const dt = realDt * this.slowmo.factor * DEBUG.speed;
+    const stats = this.state.stats;
+
+    this.frenzy.update(dt, this.intermission);
+
+    // Kennels release litters on their cooldown, up to the dog cap.
+    const alive = this.dogs.length;
+    this.kennels.forEach((k) => {
+      if (k.tick(dt, stats.releaseCooldownMs, !this.intermission && alive < stats.maxDogs)) this.releaseLitter(k);
+    });
+
+    // Dogs destroy themselves when their death animation ends; drop them before updating.
+    this.dogs = this.dogs.filter((d) => d.active);
+    for (const dog of this.dogs) dog.update(dt, this);
+
+    this.neighbor?.update(dt, this);
+    this.updateProjectiles(dt);
+    this.updateAmbience(realDt);
+
+    const aliveCount = this.dogs.filter((d) => d.alive).length;
+    if (aliveCount !== this.lastDogCount) {
+      this.lastDogCount = aliveCount;
+      this.state.events.emit('dogs:count', { alive: aliveCount, max: stats.maxDogs });
+    }
+  }
+
+  private updateSlowmo(realDt: number): void {
+    if (this.slowmo.realMsLeft > 0) {
+      this.slowmo.realMsLeft -= realDt;
+      if (this.slowmo.realMsLeft <= 0) this.slowmo.factor = 1;
+    }
+    const f = this.slowmo.factor * DEBUG.speed;
+    this.tweens.timeScale = f;
+    this.time.timeScale = f;
+    this.fx.timeScale = f;
+  }
+
+  private updateProjectiles(dt: number): void {
+    const s = dt / 1000;
+    this.projectiles = this.projectiles.filter((p) => {
+      if (!p.step(s)) return true;
+      const fiery = p.kind === 'fireball';
+      const radius = fiery ? 80 : 52;
+      for (const dog of this.dogs) {
+        if (!dog.alive) continue;
+        const dx = dog.x - p.to.x;
+        const dy = (dog.y - p.to.y - 16) * 1.8;
+        if (dx * dx + dy * dy < radius * radius) dog.takeDamage(p.damage, this);
+      }
+      this.fx.projectileImpact(p.x, p.y, fiery);
+      p.destroy();
+      return false;
+    });
+  }
+
+  private releaseLitter(kennel: Kennel): void {
+    const stats = this.state.stats;
+    const room = stats.maxDogs - this.dogs.length;
+    const count = Math.min(stats.dogsPerRelease, room);
+    if (count <= 0) return;
+    kennel.playRelease();
+    this.fx.dust(kennel.doorX, kennel.doorY, 5);
+    for (let i = 0; i < count; i++) {
+      this.time.delayedCall(i * 90, () => {
+        const breed = this.state.stats.breed;
+        this.ensureBreedTextures(breed.tier);
+        const dog = new Dog(this, kennel.doorX + Phaser.Math.Between(-6, 6), kennel.doorY + Phaser.Math.Between(-2, 4), breed, this.state.stats.mods.hp);
+        this.dogs.push(dog);
+        if (breed.trail === 'embers') this.fx.flameBurst(dog.x, dog.y - 20, 6);
+      });
+    }
+  }
+
+  // ---------- the neighbor ----------
+
+  private spawnNeighbor(): void {
+    const n = new Neighbor(this, NEIGHBOR_POS.x, NEIGHBOR_POS.y, this.state.neighborLevel);
+    this.neighbor = n;
+    this.intermission = true;
+    this.state.events.emit('neighbor:spawned', { level: n.stats.level });
+    this.state.events.emit('neighbor:damaged', { hp: n.hp, maxHp: n.stats.maxHp, amount: 0, crit: false });
+    n.rise(this, () => {
+      this.intermission = false;
+    });
+    this.time.delayedCall(700, () =>
+      this.state.events.emit('banner', {
+        title: n.stats.level === 1 ? 'THE NEIGHBOR' : 'HE GETS BACK UP!',
+        subtitle: `LV ${n.stats.level} · ${n.stats.name}`,
+        color: 0xff3d6e,
+      }),
+    );
+    this.rageOverlay.setAlpha(Math.min(0.5, n.look.rage * 0.45));
+  }
+
+  private onNeighborDefeated(n: Neighbor): void {
+    this.intermission = true;
+    const bounty = n.stats.bounty * this.state.stats.boneMultiplier;
+    this.state.addBones(bounty);
+    this.state.events.emit('neighbor:defeated', { level: n.stats.level, bounty });
+
+    // Hit-stop into slow motion, then the big payoff.
+    this.slowmo = { factor: 0.22, realMsLeft: 900 };
+    this.cameras.main.flash(180, 255, 255, 255);
+    this.cameras.main.shake(600, 0.02);
+    this.fx.bonesBurst(n.x, n.centerY, 40);
+    this.state.events.emit('banner', { title: 'EVICTED!', subtitle: `+${formatNumber(bounty)} bones`, color: 0xffd23f });
+    for (const p of this.projectiles) p.destroy();
+    this.projectiles = [];
+
+    n.die(this, () => {
+      this.neighbor = null;
+      this.state.advanceNeighbor();
+      this.time.delayedCall(1100, () => this.spawnNeighbor());
+    });
+  }
+
+  // ---------- kennels and upgrades ----------
+
+  private addKennel(animated: boolean): void {
+    const slot = KENNEL_SLOTS[this.kennels.length];
+    if (!slot) return;
+    const k = new Kennel(this, slot.x, slot.y, this.kennels.length);
+    this.kennels.push(k);
+    if (animated) {
+      k.playBuild(() => {
+        this.fx.dust(slot.x, slot.y, 24);
+        this.fx.confetti(slot.x, slot.y - 60, 50);
+        this.fx.sparkle(slot.x, slot.y - 60, 0xffb347, 16);
+        this.cameras.main.shake(160, 0.006);
+      });
+    }
+  }
+
+  private ensureBreedTextures(tier: number): void {
+    if (!this.textures.exists(dogKey(tier, 'body'))) createDogTextures(this, BREEDS[tier]);
+  }
+
+  private onUpgrade(id: UpgradeId, level: number): void {
+    const color = UPGRADE_BY_ID[id].color;
+    if (id === 'kennel') {
+      this.addKennel(true);
+      return;
+    }
+    if (id === 'breed') {
+      this.ensureBreedTextures(level);
+      const breed = BREEDS[level];
+      this.state.events.emit('banner', { title: 'NEW BREED!', subtitle: breed.name, color });
+      this.cameras.main.flash(220, 255, 140, 40);
+      for (const k of this.kennels) this.fx.flameBurst(k.doorX, k.doorY - 40, 20);
+      return;
+    }
+    if (id === 'frenzy' && level === 1) {
+      this.state.events.emit('banner', { title: 'FRENZY UNLOCKED', subtitle: 'The pack will go berserk', color });
+    }
+    for (const k of this.kennels) this.fx.sparkle(k.doorX, k.doorY - 50, color, 8);
+    for (const d of this.dogs) if (d.alive && Math.random() < 0.5) this.fx.sparkle(d.x, d.y - 40, color, 2);
+  }
+
+  private bindEvents(): void {
+    const ev = this.state.events;
+    const onUpgrade = ({ id, level }: { id: UpgradeId; level: number }) => this.onUpgrade(id, level);
+    const onFrenzyStart = () => {
+      this.state.events.emit('banner', { title: 'FRENZY!', subtitle: '2x bite speed', color: 0xff3d1a });
+      this.cameras.main.shake(250, 0.008);
+      this.tweens.add({ targets: this.frenzyOverlay, alpha: 1, duration: 250 });
+      for (const d of this.dogs) if (d.alive) this.fx.flameBurst(d.x, d.y - 20, 4);
+    };
+    const onFrenzyEnd = () => this.tweens.add({ targets: this.frenzyOverlay, alpha: 0, duration: 500 });
+    ev.on('upgrade:purchased', onUpgrade);
+    ev.on('frenzy:start', onFrenzyStart);
+    ev.on('frenzy:end', onFrenzyEnd);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      ev.off('upgrade:purchased', onUpgrade);
+      ev.off('frenzy:start', onFrenzyStart);
+      ev.off('frenzy:end', onFrenzyEnd);
+    });
+  }
+
+  // ---------- scenery ----------
+
+  private buildBackdrop(): void {
+    this.add.image(0, 0, SCENERY.sky).setOrigin(0).setDepth(DEPTH.backdrop);
+    this.rageOverlay = this.add.rectangle(0, 0, GAME_WIDTH, LAWN.top, 0x8a0018, 1).setOrigin(0).setDepth(DEPTH.backdrop + 1).setAlpha(0).setBlendMode(Phaser.BlendModes.MULTIPLY);
+    for (let i = 0; i < 4; i++) {
+      const c = this.add.image(Phaser.Math.Between(0, GAME_WIDTH), 60 + i * 55, SCENERY.cloud).setDepth(DEPTH.backdrop + 2).setAlpha(0.5 + i * 0.1).setScale(0.8 + i * 0.2);
+      c.setData('speed', 6 + i * 5);
+      this.clouds.push(c);
+    }
+    this.add.image(1160, LAWN.top - 330 + 18, SCENERY.house).setOrigin(0).setDepth(DEPTH.backdrop + 3);
+    this.windowGlow = this.add.image(1160 + 130, LAWN.top - 330 + 18 + 205, SCENERY.windowGlow).setBlendMode(Phaser.BlendModes.ADD).setTint(0x4dffb0).setDepth(DEPTH.backdrop + 4).setScale(1.6);
+    this.add.image(0, LAWN.top - 40, SCENERY.ground).setOrigin(0).setDepth(DEPTH.backdrop + 5);
+    this.add.image(1075, LAWN.top + 34, SCENERY.sign).setOrigin(0.5, 1).setScale(0.5).setDepth(LAWN.top + 34);
+
+    // Fireflies drifting over our lawn.
+    this.add.particles(0, 0, FX.spark, {
+      x: { min: 0, max: 900 },
+      y: { min: LAWN.top - 120, max: LAWN.bottom },
+      lifespan: 4000,
+      speedX: { min: -12, max: 12 },
+      speedY: { min: -14, max: 6 },
+      scale: { start: 0.5, end: 0.2 },
+      alpha: { onEmit: () => 0, onUpdate: (_p, _k, t) => Math.sin(t * Math.PI) * (0.5 + 0.5 * Math.sin(t * 40)) },
+      tint: [0xe6ff8a, 0xfff3a0],
+      frequency: 260,
+      blendMode: Phaser.BlendModes.ADD,
+    }).setDepth(DEPTH.groundFx);
+
+    // Frenzy screen edge glow.
+    const key = 'frenzy-edges';
+    if (!this.textures.exists(key)) {
+      const tex = this.textures.createCanvas(key, 400, 225)!;
+      const c = tex.getContext();
+      const g = c.createRadialGradient(200, 112, 60, 200, 112, 240);
+      g.addColorStop(0, 'rgba(255,40,0,0)');
+      g.addColorStop(0.65, 'rgba(255,40,0,0.15)');
+      g.addColorStop(1, 'rgba(255,30,0,0.75)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, 400, 225);
+      tex.refresh();
+    }
+    this.frenzyOverlay = this.add.image(GAME_WIDTH / 2, PANEL_TOP / 2, key).setDisplaySize(GAME_WIDTH, PANEL_TOP).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.overlayFx - 1).setAlpha(0);
+  }
+
+  private updateAmbience(realDt: number): void {
+    const s = realDt / 1000;
+    for (const c of this.clouds) {
+      c.x += (c.getData('speed') as number) * s;
+      if (c.x > GAME_WIDTH + 200) c.x = -200;
+    }
+    // The neighbor's TV flickers.
+    this.windowGlow.alpha = 0.45 + Math.random() * 0.25 + Math.sin(this.time.now / 300) * 0.1;
+    if (this.frenzyActive) this.frenzyOverlay.alpha = 0.75 + Math.sin(this.time.now / 70) * 0.25;
+  }
+
+  private setupCamera(): void {
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    if (DEBUG.noFx) return;
+    try {
+      Phaser.Actions.AddEffectBloom(cam, { threshold: 0.72, blurRadius: 2, blurSteps: 3, blendAmount: 0.55 });
+      cam.filters.external.addVignette(0.5, 0.42, 0.85, 0.35);
+    } catch {
+      // Filters need WebGL; the game still plays without the glow.
+    }
+  }
+}

@@ -1,15 +1,20 @@
 import Phaser from 'phaser';
-import { MainScene } from './scenes/MainScene';
+import { GAME_HEIGHT, GAME_WIDTH } from './config/layout';
+import { DEBUG } from './debug';
+import { BattleScene } from './scenes/BattleScene';
+import { BootScene } from './scenes/BootScene';
+import { UIScene } from './scenes/UIScene';
 
 new Phaser.Game({
-  type: Phaser.AUTO,
+  type: Phaser.WEBGL,
   parent: 'game',
-  backgroundColor: '#1d1f27',
+  backgroundColor: '#0b0614',
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: 800,
-    height: 600,
+    width: GAME_WIDTH,
+    height: GAME_HEIGHT,
   },
-  scene: [MainScene],
+  render: { antialias: true, maxTextures: DEBUG.maxTextures },
+  scene: [BootScene, BattleScene, UIScene],
 });

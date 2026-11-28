@@ -1,6 +1,10 @@
-# clicker-game
+# Kennel vs. The Bad Neighbor
 
-A clicker game built with [Phaser](https://phaser.io), TypeScript and [Vite](https://vite.dev).
+An idle game built with [Phaser 4](https://phaser.io), TypeScript and [Vite](https://vite.dev). Desktop only.
+
+Your kennels on the left release dogs on a cooldown. The dogs charge across the lawn and bite the bad neighbor on the right, who throws junk at them and stomps the ones at his ankles. Every bite earns bones. Spend bones in the always-visible upgrade panel (click a card or press `1`–`0`). Each time the neighbor is evicted, a tougher and more unhinged version of him gets back up.
+
+There are no image files: every texture (dogs, neighbor, kennels, scenery, icons, particles) is drawn at runtime with the Canvas 2D API, and every animation is procedural.
 
 ## Getting started
 
@@ -13,8 +17,43 @@ npm run build    # type-check and build to dist/
 npm run preview  # serve the production build locally
 ```
 
-## Layout
+Progress is saved to `localStorage`. Handy URL flags (see `src/debug.ts`):
 
-- `src/main.ts` creates the Phaser game and registers scenes.
-- `src/scenes/` holds the game scenes. `MainScene` is a starter scene with a clickable button and a counter.
-- `public/` is for static assets served as-is.
+| Flag | Effect |
+| --- | --- |
+| `?reset` | Wipe the save and start over |
+| `?speed=4` | Run the battle 4x faster |
+| `?nofx` | Skip the bloom and vignette filters, for slow GPUs |
+| `?maxtex=1` | Limit WebGL texture units; works around rendering glitches in software renderers such as SwiftShader |
+
+In dev builds, `window.kennel` exposes the game state for poking at from the console (for example `kennel.state.addBones(1e6)`).
+
+## How the code is organised
+
+```
+src/
+  main.ts            Phaser game config
+  debug.ts           URL flags and dev hooks
+  config/            Pure data and balance: layout, breeds, upgrades, neighbor scaling
+  core/              Game state (bones, upgrade levels, save/load), derived stats, typed event bus
+  art/               Procedural texture generators (Canvas 2D), one module per subject
+  entities/          Dog, Neighbor, Kennel, Projectile: rigs of part images animated in code
+  systems/           FrenzySystem and the BattleContext interface entities use
+  fx/Effects.ts      Every particle burst, floating number and screen effect
+  ui/                HUD, upgrade cards and panel, announcement banner
+  scenes/            Boot (generates textures, loads save), Battle (simulation), UI (overlay)
+```
+
+The main ideas:
+
+- **One source of truth.** `GameState` holds bones, upgrade levels and the neighbor's level. `deriveStats()` turns upgrade levels into battle numbers as a pure function.
+- **Scenes talk through typed events.** The battle and the UI never reference each other; they share the `GameState` and its `EventBus` (`bones:changed`, `upgrade:purchased`, `neighbor:defeated`, `frenzy:start`, ...).
+- **Entities only see a `BattleContext`.** Dogs and the neighbor ask the context to damage, throw or spawn effects, so they are not tied to the scene class.
+- **The UI is its own scene.** Camera shake, slow motion and bloom on the battlefield never touch the HUD or the shop.
+- **Rigs, not sprite sheets.** Dogs and the neighbor are containers of part images (body, head, legs, tail, arms) posed every frame: gallops, bites, wagging, throws, ground slams, knockbacks, deaths and the neighbor standing back up.
+
+## Tuning
+
+- Dog breeds and their looks: `src/config/breeds.ts`
+- Upgrade costs, caps and effects: `src/config/upgrades.ts` and `src/core/stats.ts`
+- Neighbor health, damage, attack rate and how his look escalates: `src/config/neighbor.ts`
