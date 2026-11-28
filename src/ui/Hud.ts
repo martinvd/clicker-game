@@ -62,7 +62,7 @@ export class Hud {
       .setStroke(COLORS.outline, 6);
     this.hpBar = scene.add.graphics();
     this.rageText = scene.add
-      .text(cx - BAR_W / 2 - 10, 70, 'WOEDE', { fontFamily: UI_FONT, fontSize: '12px', color: '#ff8a7a' })
+      .text(cx - BAR_W / 2 - 10, 70, 'RAGE', { fontFamily: UI_FONT, fontSize: '12px', color: '#ff8a7a' })
       .setOrigin(1, 0.5)
       .setStroke(COLORS.outline, 3);
     this.hpText = scene.add
@@ -201,7 +201,7 @@ export class Hud {
     }
     const shake = raging ? (Math.random() - 0.5) * 4 : 0;
     this.rageText
-      .setText(raging ? 'WOEDE!!!' : 'WOEDE')
+      .setText(raging ? 'RAGE!!!' : 'RAGE')
       .setColor(raging ? '#ff3030' : value > 0.85 ? '#ffb0a0' : '#ff8a7a')
       .setPosition(x - 10 + shake, y + h / 2 + shake);
   }
