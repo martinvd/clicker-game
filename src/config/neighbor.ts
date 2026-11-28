@@ -44,7 +44,7 @@ export interface NeighborLook {
 const TITLES = [
   'Chagrijnige', 'Kleinzielige', 'Nieuwsgierige', 'Woedende', 'Doorgedraaide', 'Wilde', 'Dolle', 'Kokende', 'Apocalyptische', 'Duistere', 'Kosmische',
 ];
-const NAMES = ['Gerrit', 'Henk', 'Kees', 'Ruud', 'Dirk', 'Sjaak', 'Bertus', 'Klaas', 'Harry', 'Vlad'];
+const NAMES = ['Gerrit', 'Henk', 'Kees', 'Ruud', 'Dirk', 'Wim', 'Bertus', 'Klaas', 'Harry', 'Vlad'];
 const PROJECTILES: ProjectileKind[] = ['slipper', 'gnome', 'can', 'brick', 'fireball'];
 
 export const neighborOutfit = (level: number) => Math.min(5, Math.floor((level - 1) / 3)) as NeighborLook['outfit'];
