@@ -743,16 +743,56 @@ export function createProjectileTextures(scene: Phaser.Scene): void {
     c.fillStyle = '#ffd43b';
     c.fillRect(3, 16, 18, 3);
   });
-  makeTexture(scene, projectileKey('brick'), 44, 26, (c) => {
-    outlined(c, [() => {
-      c.beginPath();
-      c.roundRect(2, 3, 40, 20, 3);
-    }], linear(c, 0, 3, 0, 23, [[0, '#d9603b'], [1, '#8f2f17']]), OUTLINE, 2);
-    c.fillStyle = 'rgba(0,0,0,0.3)';
-    for (const [x, y] of [[10, 9], [26, 14], [34, 8]] as const) {
-      ellipse(c, x, y, 2.5, 2);
+  // A real clay brick in three-quarter view: front, top and end faces, speckled clay, mortar crumbs and a chipped corner.
+  makeTexture(scene, projectileKey('brick'), 56, 34, (c) => {
+    const rnd = seeded(77);
+    const front: Array<[number, number]> = [[4, 12], [44, 12], [44, 31], [4, 31]];
+    const top: Array<[number, number]> = [[4, 12], [13, 3], [53, 3], [44, 12]];
+    const end: Array<[number, number]> = [[44, 12], [53, 3], [53, 22], [44, 31]];
+    outlined(c, [() => poly(c, front), () => poly(c, top), () => poly(c, end)], '#9a3a20', OUTLINE, 2);
+    c.fillStyle = linear(c, 0, 12, 0, 31, [[0, '#c2552f'], [0.6, '#a8431f'], [1, '#7e2e14']]);
+    poly(c, front);
+    c.fill();
+    c.fillStyle = linear(c, 4, 3, 53, 12, [[0, '#d9764a'], [1, '#c45f36']]);
+    poly(c, top);
+    c.fill();
+    c.fillStyle = linear(c, 44, 0, 53, 0, [[0, '#7a2a12'], [1, '#5e1f0c']]);
+    poly(c, end);
+    c.fill();
+    // Clay speckles and pits.
+    for (let i = 0; i < 70; i++) {
+      const onTop = i % 4 === 0;
+      const x = onTop ? 8 + rnd() * 40 : 6 + rnd() * 37;
+      const y = onTop ? 4 + rnd() * 7 : 14 + rnd() * 16;
+      c.fillStyle = rnd() < 0.5 ? 'rgba(60,15,5,0.45)' : 'rgba(255,190,150,0.35)';
+      ellipse(c, onTop ? x + (11 - y) * 0.9 : x, y, 0.5 + rnd() * 0.9, 0.5 + rnd() * 0.7);
       c.fill();
     }
+    // Old mortar crumbs along the edges.
+    c.fillStyle = '#d9d2c3';
+    for (const [x, y, rx, ry] of [[10, 30, 4, 1.6], [24, 30.5, 6, 1.4], [38, 29.8, 3, 1.5], [20, 5, 5, 1.4], [44, 20, 1.4, 4]] as const) {
+      ellipse(c, x, y, rx, ry);
+      c.fill();
+    }
+    // Chipped top-front corner and a hairline crack.
+    c.fillStyle = '#6a2410';
+    poly(c, [[4, 12], [9, 7], [12, 12], [7, 16]]);
+    c.fill();
+    c.strokeStyle = 'rgba(50,12,4,0.8)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(30, 12);
+    c.lineTo(28, 18);
+    c.lineTo(31, 23);
+    c.lineTo(29, 28);
+    c.stroke();
+    // Crisp edge highlights.
+    c.strokeStyle = 'rgba(255,200,170,0.5)';
+    c.beginPath();
+    c.moveTo(12, 12.5);
+    c.lineTo(43.5, 12.5);
+    c.lineTo(52, 4);
+    c.stroke();
   });
   makeTexture(scene, projectileKey('fireball'), 56, 56, (c) => {
     c.fillStyle = radial(c, 28, 28, 0, 28, [[0, '#ffffff'], [0.2, '#fff3a0'], [0.45, '#ff9a1a'], [0.75, 'rgba(255,40,0,0.6)'], [1, 'rgba(255,0,0,0)']]);

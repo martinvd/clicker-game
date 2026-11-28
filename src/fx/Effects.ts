@@ -270,6 +270,16 @@ export class Effects {
     this.puffs.explode(10, x, y);
   }
 
+  /** A brick slamming into the lawn: clay chips, a puff of dust and a sharp ring. */
+  brickImpact(x: number, y: number): void {
+    this.shards.setParticleTint([0xc2552f, 0x8f2f17, 0xd9d2c3, 0xa8431f]);
+    this.shards.explode(14, x, y);
+    this.stars.setParticleTint(0xffffff);
+    this.stars.explode(4, x, y);
+    this.ring(x, y + 10, 0xffe0c0, 0.2, 1.4, 260, 0.4);
+    this.dust(x, y + 10, 10);
+  }
+
   shockwave(x: number, y: number, color: number): void {
     this.ring(x, y, color, 0.3, 4.2, 520, 0.35);
     this.ring(x, y, 0xffffff, 0.2, 2.8, 380, 0.35);

@@ -14,6 +14,10 @@ export interface NeighborStats {
   slamDamage: number;
   slamIntervalMs: number;
   projectile: ProjectileKind;
+  /** Damage of one thrown projectile. Bricks hit much harder than the other junk. */
+  projectileDamage: number;
+  /** Chance that he follows a throw up quickly (after half the usual interval). */
+  quickThrowChance: number;
   /** Bones paid out when he is evicted. */
   bounty: number;
   /** Rage gained per fraction of max HP lost (2.5 = full after losing 40% HP). */
@@ -77,6 +81,8 @@ export function neighborStats(level: number): NeighborStats {
   const n = level - 1;
   const maxHp = Math.round(360 * Math.pow(1.52, n));
   const throwDamage = Math.round(9 * Math.pow(1.36, n));
+  const projectile = PROJECTILES[Math.min(PROJECTILES.length - 1, Math.floor(n / 3))];
+  const brick = projectile === 'brick';
   return {
     level,
     name: `${TITLES[Math.min(TITLES.length - 1, Math.floor(n / 2))]} ${NAMES[n % NAMES.length]}`,
@@ -86,7 +92,9 @@ export function neighborStats(level: number): NeighborStats {
     throwsPerVolley: 1 + Math.floor(n / 4),
     slamDamage: throwDamage * 2,
     slamIntervalMs: Math.max(3800, 9000 - 300 * n),
-    projectile: PROJECTILES[Math.min(PROJECTILES.length - 1, Math.floor(n / 3))],
+    projectile,
+    projectileDamage: brick ? Math.round(throwDamage * 2.5) : throwDamage,
+    quickThrowChance: brick ? 0.35 : 0,
     bounty: Math.round(maxHp * 0.6),
     rageFromDamage: 2.5,
     ragePerSecond: 1 / 30,
