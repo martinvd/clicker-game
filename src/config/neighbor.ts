@@ -53,6 +53,19 @@ export interface NeighborStats {
   /** Share of the dogs that run after the lure sausage. */
   bbqLureShare: number;
   bbqMunchMs: number;
+  /** Baseball bat: fetched from the shed, used for a number of melee attacks, then put back. */
+  batIntervalMs: number;
+  batAttacks: number;
+  batAttackIntervalMs: number;
+  /** Reach of the bat in front of him, before his size scale. */
+  batReach: number;
+  batSwingDamage: number;
+  batSlamDamage: number;
+  batWhirlDamage: number;
+  /** Chance per bat attack that a nearby dog snatches the bat. */
+  batStealChance: number;
+  /** Rage (woede) he gains when a dog runs off with his bat. */
+  batStealRage: number;
   scale: number;
 }
 
@@ -118,6 +131,15 @@ export function neighborStats(level: number): NeighborStats {
     bbqHpThreshold: 0.85,
     bbqLureShare: Math.min(0.6, 0.35 + 0.015 * n),
     bbqMunchMs: Math.min(3500, 2000 + 80 * n),
+    batIntervalMs: Math.max(22000, 34000 - 600 * n),
+    batAttacks: 4 + Math.floor(n / 3),
+    batAttackIntervalMs: Math.max(700, 1300 - 30 * n),
+    batReach: 330,
+    batSwingDamage: Math.round(throwDamage * 3),
+    batSlamDamage: Math.round(throwDamage * 4),
+    batWhirlDamage: Math.round(throwDamage * 1.2),
+    batStealChance: 0.12,
+    batStealRage: 0.35,
     scale: Math.min(1.35, 0.92 + 0.025 * n),
   };
 }

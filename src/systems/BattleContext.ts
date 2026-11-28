@@ -15,6 +15,8 @@ export interface BattleContext {
   readonly frenzyActive: boolean;
   /** True between an eviction and the next neighbor standing up. */
   readonly intermission: boolean;
+  /** The door of the kennel closest to this lane, for dogs running home. */
+  kennelDoorNear(y: number): { x: number; y: number };
   damageNeighbor(amount: number, crit: boolean, x: number, y: number): void;
   throwAt(fromX: number, fromY: number, target: Dog): void;
 }

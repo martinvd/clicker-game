@@ -1,12 +1,15 @@
 import Phaser from 'phaser';
 import { artScale } from '../art/canvas';
-import { YARD } from '../art/yardArt';
+import { SHED_DOORWAY, SHED_SIZE, YARD } from '../art/yardArt';
 import { LAWN } from '../config/layout';
 import { DEPTH, type Effects } from '../fx/Effects';
 
 /** The boarded-up window of his house (see sceneryArt): she peeks out from behind the planks. */
 const WINDOW_SILL = { x: 1498, y: LAWN.top - 70 };
 const BBQ_POS = { x: 1528, y: LAWN.top + 160 };
+/** Garden shed at the right edge, clear of the window where his wife appears. */
+const SHED_POS = { x: 1540, y: LAWN.top + 108 };
+const RATTLE_WORDS = ['KLANG!', 'BONK!', 'RAMMEL!', 'KLETTER!'];
 
 /**
  * The neighbor's yard: his wife in the window and his barbecue. These stay put between levels;
@@ -20,6 +23,10 @@ export class NeighborYard {
   private wifeBusy = false;
   private smokeTimer = 0;
   private flareMs = 0;
+  private readonly shed: Phaser.GameObjects.Image;
+  private readonly shedDoor: Phaser.GameObjects.Image;
+  private rattleMs = 0;
+  private rattleTextTimer = 0;
 
   constructor(scene: Phaser.Scene, fx: Effects) {
     this.scene = scene;
@@ -27,7 +34,31 @@ export class NeighborYard {
     // Between the house (backdrop + 3) and the lawn (backdrop + 5).
     this.wife = scene.add.image(WINDOW_SILL.x, WINDOW_SILL.y, YARD.wife).setOrigin(0.5, 1).setScale(artScale(0.85), 0).setDepth(DEPTH.backdrop + 4.5).setVisible(false);
     scene.add.ellipse(BBQ_POS.x, BBQ_POS.y + 2, 90, 16, 0x000000, 0.35).setDepth(BBQ_POS.y - 1);
+    this.shed = scene.add.image(SHED_POS.x, SHED_POS.y, YARD.shed).setOrigin(0, 1).setDepth(SHED_POS.y);
+    this.shedDoor = scene.add
+      .image(SHED_POS.x + SHED_DOORWAY.x, SHED_POS.y - SHED_SIZE.h + SHED_DOORWAY.y, YARD.shedDoor)
+      .setOrigin(0, 0)
+      .setDepth(SHED_POS.y + 0.5);
     scene.add.image(BBQ_POS.x, BBQ_POS.y, YARD.bbq).setOrigin(0.5, 1).setScale(artScale(0.95)).setDepth(BBQ_POS.y);
+  }
+
+  /** Where he stands to step into the shed. */
+  get shedDoorway(): { x: number; y: number } {
+    return { x: SHED_POS.x + SHED_DOORWAY.x + SHED_DOORWAY.w / 2, y: SHED_POS.y - 4 };
+  }
+
+  openShed(): void {
+    this.scene.tweens.add({ targets: this.shedDoor, scaleX: -0.75, duration: 220, ease: 'Back.easeOut' });
+  }
+
+  closeShed(): void {
+    this.scene.tweens.add({ targets: this.shedDoor, scaleX: 1, duration: 200, ease: 'Quad.easeIn', onComplete: () => this.fx.dust(this.shedDoorway.x, this.shedDoorway.y, 6) });
+  }
+
+  /** He is rummaging around inside: the shed shakes and things clatter. */
+  rattleShed(ms: number): void {
+    this.rattleMs = ms;
+    this.rattleTextTimer = 0;
   }
 
   get wifeAvailable(): boolean {
@@ -74,6 +105,19 @@ export class NeighborYard {
   }
 
   update(dtMs: number): void {
+    if (this.rattleMs > 0) {
+      this.rattleMs -= dtMs;
+      const shake = this.rattleMs > 0 ? (Math.random() - 0.5) * 5 : 0;
+      this.shed.x = SHED_POS.x + shake;
+      this.shedDoor.x = SHED_POS.x + SHED_DOORWAY.x + shake;
+      this.rattleTextTimer -= dtMs;
+      if (this.rattleMs > 0 && this.rattleTextTimer <= 0) {
+        this.rattleTextTimer = 380;
+        const word = RATTLE_WORDS[Math.floor(Math.random() * RATTLE_WORDS.length)];
+        this.fx.floatText(SHED_POS.x + 40 + Phaser.Math.Between(-20, 30), SHED_POS.y - SHED_SIZE.h + 40, word, '#ffe066', 24, true);
+        this.fx.dust(SHED_POS.x + Phaser.Math.Between(10, 70), SHED_POS.y - Phaser.Math.Between(0, 40), 2);
+      }
+    }
     this.smokeTimer -= dtMs;
     if (this.flareMs > 0) this.flareMs -= dtMs;
     if (this.smokeTimer <= 0) {
