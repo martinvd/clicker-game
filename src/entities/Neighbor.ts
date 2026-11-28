@@ -7,7 +7,7 @@ import { neighborLook, neighborStats, type NeighborLook, type NeighborStats } fr
 import type { BattleContext } from '../systems/BattleContext';
 import type { Dog } from './Dog';
 
-type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'dying' | 'gone';
+type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'raging' | 'dying' | 'gone';
 
 /** Rig anchor points, in logical pixels relative to his feet. */
 const RIG = {
@@ -48,6 +48,13 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private squash = 0;
   private steamTimer = 0;
   private time = 0;
+  /** Rage meter, 0..1. Fills from damage and time; when full he goes berserk. */
+  private rage = 0;
+  private rageMsLeft = 0;
+  private swingTimer = 0;
+  private reportedRage = -1;
+  private shoutTimer = 0;
+  private lastFlashAt = -1;
 
   constructor(scene: Phaser.Scene, x: number, y: number, level: number) {
     super(scene, x, y);
@@ -125,7 +132,11 @@ export class Neighbor extends Phaser.GameObjects.Container {
   takeDamage(amount: number): boolean {
     if (!this.targetable) return false;
     this.hp = Math.max(0, this.hp - amount);
-    this.flashMs = Math.max(this.flashMs, 45);
+    if (this.mode !== 'raging') this.rage = Math.min(1, this.rage + (amount / this.stats.maxHp) * this.stats.rageFromDamage);
+    if (this.time - this.lastFlashAt > 0.14) {
+      this.lastFlashAt = this.time;
+      this.flashMs = 45;
+    }
     this.squash = Math.min(1, this.squash + 0.25);
     if (Math.random() < 0.04) this.yellMs = 350;
     return this.hp <= 0;
@@ -134,7 +145,11 @@ export class Neighbor extends Phaser.GameObjects.Container {
   /** Fall over and blow up. Calls back once he has left the stage. */
   die(ctx: BattleContext, onGone: () => void): void {
     this.mode = 'dying';
+    this.rage = 0;
+    this.head.setScale(artScale());
     this.yellMs = 99_999;
+    this.armFront.rotation = this.armBack.rotation = 0;
+    this.legs[0].rotation = this.legs[1].rotation = 0;
     this.held.setVisible(false);
     const flicker = this.scene.time.addEvent({
       delay: 70,
@@ -176,9 +191,17 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const dt = dtMs / 1000;
     this.time += dt;
 
-    if (this.mode === 'idle' && !ctx.intermission) this.think(dtMs, ctx);
+    if (this.alive && this.mode !== 'rising' && this.mode !== 'raging' && !ctx.intermission) {
+      this.rage = Math.min(1, this.rage + this.stats.ragePerSecond * dt);
+    }
+    if (this.mode === 'idle' && !ctx.intermission) {
+      if (this.rage >= 1) this.startRage(ctx);
+      else this.think(dtMs, ctx);
+    }
     if (this.mode === 'throwing') this.updateThrow(dtMs, ctx);
     if (this.mode === 'slamming') this.updateSlam(dtMs, ctx);
+    if (this.mode === 'raging') this.updateRage(dtMs, ctx);
+    this.reportRage(ctx);
 
     this.animate(dt, ctx);
   }
@@ -201,6 +224,79 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.throwTimer = this.stats.throwIntervalMs;
       this.held.setVisible(true);
     }
+  }
+
+  /** The meter is full: he snaps. */
+  private startRage(ctx: BattleContext): void {
+    this.mode = 'raging';
+    this.rageMsLeft = this.stats.rageDurationMs;
+    this.swingTimer = 250;
+    this.held.setVisible(false);
+    this.yellMs = this.stats.rageDurationMs;
+    this.scene.cameras.main.shake(400, 0.014);
+    this.scene.cameras.main.flash(160, 255, 40, 40);
+    ctx.fx.shockwave(this.x, this.y, 0xff1a1a);
+    ctx.fx.flameBurst(this.x, this.centerY, 30);
+    ctx.state.events.emit('banner', { title: 'WOEDE!!!', subtitle: `${this.stats.name} ontploft`, color: 0xff2a2a });
+  }
+
+  /** Arms windmilling, hopping and spinning, swatting away every dog in reach. */
+  private updateRage(dtMs: number, ctx: BattleContext): void {
+    this.rageMsLeft -= dtMs;
+    this.rage = Math.max(0, this.rageMsLeft / this.stats.rageDurationMs);
+    const t = this.time;
+    this.armFront.rotation = t * 15;
+    this.armBack.rotation = -t * 13 + Math.PI;
+    this.rig.y = -Math.abs(Math.sin(t * 9)) * 26;
+    this.rig.rotation = Math.sin(t * 7) * 0.16;
+    this.legs[0].rotation = Math.sin(t * 18) * 0.35;
+    this.legs[1].rotation = -Math.sin(t * 18) * 0.35;
+
+    // His head swells while he screams.
+    this.head.setScale(artScale(1.18 + Math.sin(t * 30) * 0.04));
+    this.shoutTimer -= dtMs;
+    if (this.shoutTimer <= 0) {
+      this.shoutTimer = 650;
+      const shout = SHOUTS[Math.floor(Math.random() * SHOUTS.length)];
+      ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 300 * this.scaleY, shout, '#ff3030', 30, true);
+    }
+
+    this.swingTimer -= dtMs;
+    if (this.swingTimer <= 0) {
+      this.swingTimer = this.stats.rageSwingIntervalMs;
+      const reachX = this.x - 300 * this.scaleX;
+      const hitX = this.x - Phaser.Math.Between(120, 220) * this.scaleX;
+      const hitY = this.y - Phaser.Math.Between(20, 120);
+      ctx.fx.ring(hitX, hitY, 0xff3d1a, 0.2, 1.6, 260);
+      ctx.fx.sparkle(hitX, hitY, 0xffb02e, 6);
+      ctx.fx.dust(hitX, this.y, 6);
+      this.scene.cameras.main.shake(120, 0.006);
+      for (const dog of ctx.dogs) {
+        if (!dog.alive || dog.x < reachX) continue;
+        // Dogs get swatted across the lawn: further and higher than a ground slam.
+        dog.takeDamage(this.stats.rageSwingDamage, ctx, 520 + Math.random() * 380, 1.5 + Math.random() * 0.6);
+        ctx.fx.biteImpact(dog.x, dog.y - 30, true, true);
+      }
+    }
+    if (Math.random() < dtMs / 60) ctx.fx.flameBurst(this.x + Phaser.Math.Between(-80, 80), this.y - Phaser.Math.Between(60, 280) * this.scaleY, 2);
+
+    if (this.rageMsLeft <= 0) {
+      this.rage = 0;
+      this.mode = 'idle';
+      this.yellMs = 0;
+      this.head.setScale(artScale());
+      this.rig.setY(0).setRotation(0);
+      this.armFront.rotation = this.armBack.rotation = 0;
+      this.throwTimer = 900;
+      ctx.fx.dust(this.x, this.y, 16);
+    }
+  }
+
+  private reportRage(ctx: BattleContext): void {
+    const value = Math.round(this.rage * 200) / 200;
+    if (value === this.reportedRage) return;
+    this.reportedRage = value;
+    ctx.state.events.emit('neighbor:rage', { value: this.rage, raging: this.mode === 'raging' });
   }
 
   /** Wind up over the shoulder, whip forward, release, recover. */
@@ -269,7 +365,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private animate(dt: number, ctx: BattleContext): void {
     const t = this.time;
     const rage = this.look.rage;
-    const busy = this.mode === 'throwing' || this.mode === 'slamming';
+    const raging = this.mode === 'raging';
+    const busy = this.mode === 'throwing' || this.mode === 'slamming' || raging;
 
     if (this.mode === 'idle' || this.mode === 'rising') {
       // Breathing, an angry bob, arms swinging, and rage-shakes that grow with his level.
@@ -279,7 +376,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       if (this.mode === 'idle') this.rig.rotation = Math.sin(t * 1.2) * 0.02;
     }
     if (this.alive) {
-      const shake = (1 + rage * 5) * (busy ? 1.5 : 1);
+      const shake = (1 + rage * 5) * (busy ? 1.5 : 1) * (raging ? 3 : 1) + this.rage * 3;
       this.rig.x = (Math.random() - 0.5) * shake;
       this.head.rotation = Math.sin(t * 3.1) * 0.05 + (Math.random() - 0.5) * rage * 0.08;
     }
@@ -290,8 +387,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.held.rotation = a;
     }
     // Legs plant firmly; a little stance shift while busy.
-    this.legs[0].rotation = busy ? -0.08 : 0;
-    this.legs[1].rotation = busy ? 0.06 : 0;
+    if (!raging) {
+      this.legs[0].rotation = busy ? -0.08 : 0;
+      this.legs[1].rotation = busy ? 0.06 : 0;
+    }
 
     // Squash when bitten.
     if (this.squash > 0 && this.mode !== 'slamming') {
@@ -301,7 +400,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
 
     if (this.yellMs > 0) this.yellMs -= dt * 1000;
-    const headKey = neighborKey(this.stats.level, this.yellMs > 0 ? 'headYell' : 'head');
+    const headKey = neighborKey(this.stats.level, raging ? 'headScream' : this.yellMs > 0 ? 'headYell' : 'head');
     if (this.head.texture.key !== headKey) this.head.setTexture(headKey);
 
     if (this.mode !== 'dying') {
@@ -309,13 +408,15 @@ export class Neighbor extends Phaser.GameObjects.Container {
         this.flashMs -= dt * 1000;
         for (const p of this.parts) p.setTintMode(Phaser.TintModes.FILL).setTint(0xffffff);
       } else {
-        for (const p of this.parts) p.setTintMode(Phaser.TintModes.MULTIPLY).clearTint();
-        this.armBack.setTint(0xb0a0a0);
-        this.legs[1].setTint(0xc8bcbc);
+        for (const p of this.parts) p.setTintMode(Phaser.TintModes.MULTIPLY).setTint(raging ? 0xff9a8a : 0xffffff);
+        this.armBack.setTint(raging ? 0xb07070 : 0xb0a0a0);
+        this.legs[1].setTint(raging ? 0xc08888 : 0xc8bcbc);
       }
     }
 
-    this.rageGlow.alpha = 0.1 + rage * 0.28 + Math.sin(t * 5) * 0.05 * rage;
+    // The aura swells as the meter fills, and blazes while he is raging.
+    this.rageGlow.alpha = raging ? 0.75 + Math.sin(t * 20) * 0.2 : 0.1 + rage * 0.28 + Math.sin(t * 5) * 0.05 * rage + this.rage * 0.25;
+    this.rageGlow.setTint(raging ? 0xff1a00 : this.look.outfit >= 5 ? 0xff4a00 : 0xff2050);
 
     // Steam from his ears, and flames off his hair at the top tier.
     if (this.alive && rage > 0.2) {
@@ -330,6 +431,9 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
   }
 }
+
+/** What he screams during a fit of rage (woede). */
+const SHOUTS = ['GRAAAAH!', 'WEG!!', 'MIJN GAZON!', 'AAARGH!', 'OPROTTEN!', 'RAAAH!', 'GRRRR!'];
 
 /** Prefer dogs closest to him, with some randomness so throws spread over the pack. */
 function pickTargets(dogs: readonly Dog[], count: number): Dog[] {

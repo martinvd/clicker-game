@@ -16,6 +16,15 @@ export interface NeighborStats {
   projectile: ProjectileKind;
   /** Bones paid out when he is evicted. */
   bounty: number;
+  /** Rage gained per fraction of max HP lost (2.5 = full after losing 40% HP). */
+  rageFromDamage: number;
+  /** Rage gained per second just from being annoyed. */
+  ragePerSecond: number;
+  /** How long a rage outburst lasts. */
+  rageDurationMs: number;
+  /** Time between flailing swings while raging. */
+  rageSwingIntervalMs: number;
+  rageSwingDamage: number;
   scale: number;
 }
 
@@ -55,6 +64,11 @@ export function neighborStats(level: number): NeighborStats {
     slamIntervalMs: Math.max(3800, 9000 - 300 * n),
     projectile: PROJECTILES[Math.min(PROJECTILES.length - 1, Math.floor(n / 3))],
     bounty: Math.round(maxHp * 0.6),
+    rageFromDamage: 2.5,
+    ragePerSecond: 1 / 30,
+    rageDurationMs: Math.min(6500, 4000 + 200 * n),
+    rageSwingIntervalMs: Math.max(240, 420 - 15 * n),
+    rageSwingDamage: Math.round(throwDamage * 1.2),
     scale: Math.min(1.35, 0.92 + 0.025 * n),
   };
 }

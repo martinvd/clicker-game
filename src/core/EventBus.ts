@@ -8,6 +8,8 @@ export interface GameEvents {
   'neighbor:spawned': { level: number };
   'neighbor:damaged': { hp: number; maxHp: number; amount: number; crit: boolean };
   'neighbor:defeated': { level: number; bounty: number };
+  /** Rage meter 0..1. While raging it drains from 1 back to 0. */
+  'neighbor:rage': { value: number; raging: boolean };
   'frenzy:charge': { progress: number; active: boolean };
   'frenzy:start': { durationMs: number };
   'frenzy:end': Record<string, never>;
