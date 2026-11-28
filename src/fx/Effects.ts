@@ -31,7 +31,7 @@ export class Effects {
   private readonly flames: Emitter;
   private readonly embersE: Emitter;
   private readonly shards: Emitter;
-  private readonly ghosts: Emitter;
+  private readonly koStars: Emitter;
   private readonly hearts: Emitter;
   private readonly streaks: Emitter;
   private readonly droplets: Emitter;
@@ -137,12 +137,15 @@ export class Effects {
       rotate: { start: 0, end: 540 },
       scale: { start: 0.8, end: 0.2 },
     });
-    this.ghosts = add(FX.ghost, {
-      speedY: { min: -70, max: -50 },
-      speedX: { min: -10, max: 10 },
-      lifespan: 1300,
-      scale: { start: 0.25, end: 0.45 },
-      alpha: { start: 0.9, end: 0 },
+    // Knocked-out dogs get a few cartoon stars popping up.
+    this.koStars = add(FX.star, {
+      speedY: { min: -110, max: -60 },
+      speedX: { min: -50, max: 50 },
+      lifespan: 900,
+      scale: { start: 0.5, end: 0.2 },
+      rotate: { start: 0, end: 360 },
+      alpha: { start: 1, end: 0 },
+      tint: 0xffe066,
     });
     this.hearts = add(FX.heart, {
       speedY: { min: -120, max: -60 },
@@ -218,7 +221,7 @@ export class Effects {
   furPoof(x: number, y: number, tint: number): void {
     this.puffs.setParticleTint([tint, 0xffffff]);
     this.puffs.explode(8, x, y);
-    this.ghosts.explode(1, x, y - 20);
+    this.koStars.explode(3, x, y - 20);
   }
 
   hearts1(x: number, y: number): void {

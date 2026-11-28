@@ -50,7 +50,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
     effect: (l) => `${l + 1} → ${l + 2} honden per keer`,
   },
   {
-    id: 'breeding', name: 'Snelfokken', blurb: 'Hokken sturen sneller honden', color: 0x5cc8ff, maxLevel: 18,
+    id: 'breeding', name: 'Turbohok', blurb: 'Hokken sturen sneller honden', color: 0x5cc8ff, maxLevel: 18,
     cost: geometric(45, 1.62),
     effect: (l) => `${secs(breedingCooldownMs(l))} → ${secs(breedingCooldownMs(l + 1))} wachttijd`,
   },

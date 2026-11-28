@@ -14,7 +14,6 @@ export const FX = {
   shard: 'fx-shard',
   streak: 'fx-streak',
   heart: 'fx-heart',
-  ghost: 'fx-ghost',
   pixel: 'fx-pixel',
 } as const;
 
@@ -115,25 +114,6 @@ export function createFxTextures(scene: Phaser.Scene): void {
     c.bezierCurveTo(26, -6, 38, 12, 16, 28);
     c.fill();
   }, res);
-  makeTexture(scene, FX.ghost, 30, 36, (c) => {
-    c.fillStyle = 'rgba(255,255,255,0.92)';
-    c.beginPath();
-    c.arc(15, 14, 12, Math.PI, 0);
-    c.lineTo(27, 32);
-    for (let i = 0; i < 4; i++) c.quadraticCurveTo(24 - i * 6, 26 + (i % 2) * 8, 21 - i * 6, 32);
-    c.lineTo(3, 14);
-    c.fill();
-    c.fillStyle = '#334';
-    ellipse(c, 11, 14, 2.2, 3);
-    c.fill();
-    ellipse(c, 19, 14, 2.2, 3);
-    c.fill();
-    // little halo
-    c.strokeStyle = '#ffe680';
-    c.lineWidth = 2;
-    ellipse(c, 15, 2.5, 7, 2);
-    c.stroke();
-  }, 2);
   makeTexture(scene, FX.pixel, 4, 4, (c) => {
     c.fillStyle = '#fff';
     c.fillRect(0, 0, 4, 4);
