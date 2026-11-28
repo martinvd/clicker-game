@@ -37,10 +37,12 @@ export interface NeighborStats {
   /** Half the opening angle of the spray cone, in radians. */
   hoseConeHalfAngle: number;
   hoseRange: number;
-  /** Sprinkler (sproeier): no damage, just keeps dogs around it pushed back. */
+  /** Sprinkler (sproeier): a wide, short fan of water from his hand. No damage, only pushes dogs back. */
   sprinklerIntervalMs: number;
   sprinklerDurationMs: number;
-  sprinklerRadius: number;
+  sprinklerRange: number;
+  /** Half the opening angle of the fan, in radians. */
+  sprinklerFanHalfAngle: number;
   sprinklerPushSpeed: number;
   scale: number;
 }
@@ -96,8 +98,9 @@ export function neighborStats(level: number): NeighborStats {
     hoseConeHalfAngle: Math.min(0.3, 0.2 + 0.005 * n),
     hoseRange: 780,
     sprinklerIntervalMs: Math.max(9000, 18000 - 400 * n),
-    sprinklerDurationMs: Math.min(7000, 4500 + 120 * n),
-    sprinklerRadius: Math.min(300, 220 + 4 * n),
+    sprinklerDurationMs: Math.min(4500, 2600 + 80 * n),
+    sprinklerRange: Math.min(560, 440 + 6 * n),
+    sprinklerFanHalfAngle: 0.55,
     sprinklerPushSpeed: Math.min(460, 340 + 6 * n),
     scale: Math.min(1.35, 0.92 + 0.025 * n),
   };
