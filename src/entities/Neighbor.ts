@@ -3,13 +3,13 @@ import { artScale } from '../art/canvas';
 import { FX } from '../art/fxArt';
 import { createNeighborTextures, destroyNeighborTextures, HOSE_NOZZLE_KEY, NEIGHBOR_PARTS, neighborKey, projectileKey } from '../art/neighborArt';
 import { YARD } from '../art/yardArt';
-import { LAWN, MELEE_LINE_X } from '../config/layout';
+import { MELEE_LINE_X } from '../config/layout';
 import { neighborLook, neighborStats, type NeighborLook, type NeighborStats } from '../config/neighbor';
 import type { BattleContext } from '../systems/BattleContext';
 import type { Dog } from './Dog';
 import { PizzaDelivery } from './PizzaDelivery';
 
-type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'healing' | 'grilling' | 'pizza' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
+type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'grilling' | 'pizza' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
 
 /** Rig anchor points, in logical pixels relative to his feet. */
 const RIG = {
@@ -28,33 +28,19 @@ const ROAR_RELEASE = 0.32;
 /** Fire hose: grab the hose, spray, put it away. */
 const HOSE_WINDUP_MS = 450;
 const HOSE_RECOVER_MS = 350;
-/** Picking up the first-aid kit his wife threw, and eating a sausage off the barbecue. */
-const PICKUP_MS = 1300;
+/** The hose can't reach dogs closer to him than this (they are under the nozzle). */
+const HOSE_MIN_REACH = 230;
+/** Eating a sausage off the barbecue, and catching the first-aid kit his wife throws. */
 const GRILL_MS = 2600;
 const PIZZA_EAT_MS = 1900;
 const KIT_FLIGHT_MS = 700;
-const DECOY_FLIGHT_MS = 800;
-/** A dog this close to the kit for this long snatches it. */
-const STEAL_RANGE = { x: 60, y: 45 };
-const STEAL_MS = 450;
 /** Where plasters end up on his face, relative to his neck (x, y, rotation). */
 const PLASTER_SPOTS = [[-44, -52, 0.5], [-14, -88, -0.4], [-58, -24, 0.15], [10, -40, -0.7]] as const;
 
 interface Kit {
   img: Phaser.GameObjects.Image;
   from: Phaser.Math.Vector2;
-  to: Phaser.Math.Vector2;
   t: number;
-  state: 'flying' | 'lying' | 'held';
-  stealMs: number;
-}
-
-interface Decoy {
-  img: Phaser.GameObjects.Image;
-  from: Phaser.Math.Vector2;
-  to: Phaser.Math.Vector2;
-  t: number;
-  msLeft: number;
 }
 
 /** Walking speed on his way to and from the shed. */
@@ -108,7 +94,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private wifeTimer: number;
   private bbqTimer: number;
   private kit: Kit | null = null;
-  private decoys: Decoy[] = [];
   private plasters = 0;
   private grillFlared = false;
   private grillHealed = 0;
@@ -120,6 +105,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
   /** Set when a dog steals from him: he stamps as soon as he is free. */
   private stampQueued = false;
   private hasBat = false;
+  /** What he grabbed from the shed this time; it is swung the same way whatever it is. */
+  private weapon: ShedWeapon = SHED_WEAPONS[0];
   private batTimer: number;
   private batAttacksLeft = 0;
   private batAttackTimer = 0;
@@ -297,7 +284,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.mode === 'idle' && !ctx.intermission) {
       if (this.rage >= 1) this.startRage(ctx);
       else if (this.stampQueued) this.startStamp();
-      else if (this.kit?.state === 'lying') this.startPickup();
       else if (this.pizza?.ready && this.pizzaEatTimer <= 0 && !this.hasBat) this.startPizzaSlice();
       else this.think(dtMs, ctx);
     }
@@ -305,14 +291,12 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.mode === 'slamming') this.updateSlam(dtMs, ctx);
     if (this.mode === 'roaring') this.updateRoar(dtMs, ctx);
     if (this.mode === 'hosing') this.updateHose(dtMs, ctx);
-    if (this.mode === 'healing') this.updatePickup(dtMs, ctx);
     if (this.mode === 'grilling') this.updateGrill(dtMs, ctx);
     if (this.mode === 'pizza') this.updatePizzaSlice(dtMs, ctx);
     if (this.mode === 'shedTrip') this.updateShedTrip(dtMs, ctx);
     if (this.mode === 'batting') this.updateBatting(dtMs, ctx);
     if (this.alive) {
       this.updateKit(dtMs, ctx);
-      this.updateDecoys(dtMs);
       this.updatePizza(dtMs, ctx);
     }
     if (this.mode === 'raging') this.updateRage(dtMs, ctx);
@@ -333,7 +317,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     // The pizza courier also comes by without interrupting him.
     if (this.pizzaTimer <= 0 && health < this.stats.pizzaHpThreshold && !this.pizza) {
       this.pizzaTimer = this.stats.pizzaIntervalMs;
-      const spot = new Phaser.Math.Vector2(this.homeX - 170 * this.stats.scale, this.homeY + 14);
+      const spot = new Phaser.Math.Vector2(ctx.yard.pizzaSpot.x, ctx.yard.pizzaSpot.y);
       this.pizza = new PizzaDelivery(this.scene, spot, this.stats.pizzaSlices);
       this.pizzaEatTimer = 0;
     }
@@ -610,9 +594,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
       if (along <= 0 || along > len + 60) continue;
       const across = Math.abs(dx * nx + dy * ny);
       if (across > 30 + spread * along) continue;
-      // Closer to the nozzle means more pressure.
-      const pressure = 1 - (along / this.stats.hoseRange) * 0.45;
-      dog.soak(this.stats.hoseDps * dt, this.stats.hosePushSpeed * pressure, ctx);
+      // Every dog it hits gets blasted well back across the lawn.
+      dog.soak(this.stats.hoseDps * dt, this.stats.hosePushSpeed, ctx);
       if (splashNow) ctx.fx.waterSplash(dog.x + 10, dog.y - 30, angleDeg, 3);
     }
   }
@@ -648,7 +631,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
   // ---------- the baseball bat ----------
 
   private showBat(): void {
-    this.held.setTexture(YARD.bat).setOrigin(0.5, 0.08).setScale(artScale(1.25)).setVisible(true);
+    this.held.setTexture(this.weapon.key).setOrigin(0.5, 0.08).setScale(artScale(1.25)).setVisible(true);
   }
 
   private hideBat(): void {
@@ -709,10 +692,11 @@ export class Neighbor extends Phaser.GameObjects.Container {
         this.hideBat();
       } else {
         this.hasBat = true;
+        this.weapon = SHED_WEAPONS[Phaser.Math.Between(0, SHED_WEAPONS.length - 1)];
         this.showBat();
         this.batAttacksLeft = this.stats.batAttacks;
         this.batAttackTimer = 500;
-        ctx.fx.floatText(door.x - 40, door.y - 300 * this.stats.scale, 'HAHA, MIJN KNUPPEL!', '#ffb02e', 28, true);
+        ctx.fx.floatText(door.x - 40, door.y - 300 * this.stats.scale, `HAHA, MIJN ${this.weapon.name}!`, '#ffb02e', 28, true);
         this.yellMs = 700;
       }
       this.scene.tweens.add({ targets: this, alpha: 1, duration: 200 });
@@ -914,12 +898,12 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.hasBat = false;
     this.hideBat();
     this.batTimer = this.stats.batIntervalMs;
-    const bat = this.scene.add.image(hand.x, hand.y, YARD.bat).setScale(artScale(0.9));
+    const bat = this.scene.add.image(hand.x, hand.y, this.weapon.key).setScale(artScale(0.9));
     const door = ctx.kennelDoorNear(thief.y);
     thief.runHome(door.x, door.y, bat);
     bat.setRotation(-1.45);
     ctx.fx.floatText(thief.x, thief.y - 90, 'GEJAT!', '#ffe066', 32, true);
-    ctx.fx.floatText(this.x - 110 * this.stats.scale, this.y - 330 * this.stats.scale, 'MIJN KNUPPEL!!', '#ff4040', 30, true);
+    ctx.fx.floatText(this.x - 110 * this.stats.scale, this.y - 330 * this.stats.scale, `MIJN ${this.weapon.name}!!`, '#ff4040', 30, true);
     ctx.fx.sparkle(thief.x, thief.y - 40, 0xffe066, 10);
     this.yellMs = 900;
     this.rage = Math.min(1, this.rage + this.stats.batStealRage);
@@ -937,79 +921,30 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (showFx) ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(amount)));
   }
 
-  /** His wife throws the first-aid kit; it lands on the lawn in front of him. */
+  /** His wife throws the first-aid kit straight to him. */
   private catchKitThrow(x: number, y: number): void {
     if (!this.alive || this.kit) return;
     const img = this.scene.add.image(x, y, YARD.kit).setScale(artScale(0.9)).setDepth(1800);
-    const to = new Phaser.Math.Vector2(this.x - 130 * this.scaleX + Phaser.Math.Between(-15, 15), this.y + 8);
-    this.kit = { img, from: new Phaser.Math.Vector2(x, y), to, t: 0, state: 'flying', stealMs: 0 };
+    this.kit = { img, from: new Phaser.Math.Vector2(x, y), t: 0 };
   }
 
+  /** The kit flies into his hand; he catches it and is healed on the spot. */
   private updateKit(dtMs: number, ctx: BattleContext): void {
     const kit = this.kit;
     if (!kit) return;
-    if (kit.state === 'flying') {
-      kit.t = Math.min(1, kit.t + dtMs / KIT_FLIGHT_MS);
-      const k = kit.t;
-      kit.img.setPosition(Phaser.Math.Linear(kit.from.x, kit.to.x, k), Phaser.Math.Linear(kit.from.y, kit.to.y, k) - Math.sin(k * Math.PI) * 130);
-      kit.img.rotation = k * Math.PI * 3;
-      if (k >= 1) {
-        kit.state = 'lying';
-        kit.img.setRotation(0.1).setDepth(kit.to.y);
-        ctx.fx.dust(kit.to.x, kit.to.y, 6);
-        ctx.fx.sparkle(kit.to.x, kit.to.y - 14, 0xff6b6b, 4);
-      }
-      return;
-    }
-    if (kit.state === 'lying') {
-      // A gentle pulse so the player spots it.
-      kit.img.setScale(artScale(0.9 + Math.sin(this.time * 10) * 0.05));
-      const thief = ctx.dogs.find((d) => d.alive && !d.isLured && Math.abs(d.x - kit.to.x) < STEAL_RANGE.x && Math.abs(d.y - kit.to.y) < STEAL_RANGE.y);
-      kit.stealMs = thief ? kit.stealMs + dtMs : Math.max(0, kit.stealMs - dtMs);
-      if (thief && kit.stealMs >= STEAL_MS) {
-        this.kit = null;
-        ctx.fx.floatText(kit.to.x, kit.to.y - 60, 'GEJAT!', '#ffe066', 30, true);
-        ctx.fx.sparkle(kit.to.x, kit.to.y - 14, 0xffe066, 8);
-        thief.lureTo(Phaser.Math.Between(240, 420), thief.y, 900, kit.img.setScale(artScale(0.75)));
-        this.yellMs = 700;
-        ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 330 * this.scaleY, 'HÉ! DAT IS VAN MIJ!', '#ff6b6b', 24, true);
-      }
-      return;
-    }
-    // Held: in his fist.
+    kit.t = Math.min(1, kit.t + dtMs / KIT_FLIGHT_MS);
+    const k = kit.t;
+    // Home in on his hand wherever it is right now.
     const hand = this.handWorld(RIG.hand + 10);
-    kit.img.setPosition(hand.x, hand.y).setDepth(this.depth + 1).setRotation(0);
-  }
-
-  private startPickup(): void {
-    this.mode = 'healing';
-    this.actionT = 0;
-  }
-
-  /** Bend over, grab the kit, slap a plaster on. */
-  private updatePickup(dtMs: number, ctx: BattleContext): void {
-    const kitBefore = this.kit;
-    const t = (this.actionT += dtMs / PICKUP_MS);
-    // Snatched away before he got to it: straighten up again.
-    if (!kitBefore && t < 0.5) this.actionT = 1 - t;
-    const k = Math.sin(Math.min(1, this.actionT) * Math.PI);
-    this.rig.rotation = -0.32 * k;
-    this.armFront.rotation = 0.55 * k;
-    this.armBack.rotation = -0.2 * k;
-    const kit = this.kit;
-    if (kit && kit.state === 'lying' && this.actionT >= 0.45) kit.state = 'held';
-    if (kit && kit.state === 'held' && this.actionT >= 0.8) {
-      this.kit = null;
-      ctx.fx.sparkle(kit.img.x, kit.img.y, 0xffffff, 6);
-      kit.img.destroy();
-      this.heal(this.stats.maxHp * this.stats.wifeHealFrac, ctx);
-      this.addPlaster();
-    }
-    if (this.actionT >= 1) {
-      this.mode = 'idle';
-      this.rig.setRotation(0);
-      this.armFront.rotation = this.armBack.rotation = 0;
-    }
+    kit.img.setPosition(Phaser.Math.Linear(kit.from.x, hand.x, k), Phaser.Math.Linear(kit.from.y, hand.y, k) - Math.sin(k * Math.PI) * 90);
+    kit.img.rotation = k * Math.PI * 3;
+    if (k < 1) return;
+    this.kit = null;
+    ctx.fx.sparkle(hand.x, hand.y, 0xffffff, 8);
+    kit.img.destroy();
+    this.heal(this.stats.maxHp * this.stats.wifeHealFrac, ctx);
+    this.addPlaster();
+    ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 330 * this.scaleY, 'GEVANGEN!', '#ff6b6b', 24, true);
   }
 
   private addPlaster(): void {
@@ -1020,7 +955,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.scene.tweens.add({ targets: p, scale: { from: artScale(2), to: artScale(1.1) }, duration: 220, ease: 'Back.easeOut' });
   }
 
-  /** Barbecue: grab a sausage, lob a spare one onto the lawn to distract the dogs, and eat. */
+  /** Barbecue: grab a sausage off the grill and eat it. */
   private updateGrill(dtMs: number, ctx: BattleContext): void {
     const t = (this.actionT += dtMs / GRILL_MS);
     const TURN = 0.18, LIFT = 0.32, EAT_END = 0.92;
@@ -1064,7 +999,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (!this.released && t >= TURN) {
       this.released = true;
       this.held.setTexture(YARD.sausage).setScale(artScale(2.2)).setVisible(true);
-      this.throwDecoy(ctx);
     }
     if (t >= EAT_END && this.grillHealed > 0) {
       ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(this.grillHealed)));
@@ -1077,39 +1011,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.rig.setRotation(0);
       this.armFront.rotation = this.armBack.rotation = 0;
       this.armFront.scaleY = artScale();
-    }
-  }
-
-  /** A spare sausage flies over his head onto our lawn, and some of the dogs go after it. */
-  private throwDecoy(ctx: BattleContext): void {
-    const from = new Phaser.Math.Vector2(ctx.yard.bbqGrill.x, ctx.yard.bbqGrill.y);
-    const to = new Phaser.Math.Vector2(Phaser.Math.Between(560, 840), Phaser.Math.Between(LAWN.top + 40, LAWN.bottom - 20));
-    const img = this.scene.add.image(from.x, from.y, YARD.sausage).setScale(artScale(1.3)).setDepth(1800);
-    this.decoys.push({ img, from, to, t: 0, msLeft: DECOY_FLIGHT_MS + this.stats.bbqMunchMs + 3000 });
-
-    const candidates = ctx.dogs.filter((d) => d.alive && !d.isLured).sort((a, b) => b.x - a.x);
-    const count = Math.ceil(candidates.length * this.stats.bbqLureShare);
-    for (const dog of candidates.slice(0, count)) {
-      dog.lureTo(to.x + Phaser.Math.Between(-45, 45), to.y + Phaser.Math.Between(-18, 18), this.stats.bbqMunchMs);
-    }
-    if (count > 0) ctx.fx.floatText(to.x, to.y - 90, 'WORSTJE!', '#ffb02e', 28, true);
-  }
-
-  private updateDecoys(dtMs: number): void {
-    for (const d of this.decoys) {
-      d.msLeft -= dtMs;
-      if (d.t < 1) {
-        d.t = Math.min(1, d.t + dtMs / DECOY_FLIGHT_MS);
-        d.img.setPosition(Phaser.Math.Linear(d.from.x, d.to.x, d.t), Phaser.Math.Linear(d.from.y, d.to.y, d.t) - Math.sin(d.t * Math.PI) * 260);
-        d.img.rotation = d.t * Math.PI * 4;
-        if (d.t >= 1) d.img.setRotation(0.2).setDepth(d.to.y - 2);
-      } else if (d.msLeft < 400) {
-        d.img.setAlpha(Math.max(0, d.msLeft / 400));
-      }
-    }
-    if (this.decoys.some((d) => d.msLeft <= 0)) {
-      for (const d of this.decoys) if (d.msLeft <= 0) d.img.destroy();
-      this.decoys = this.decoys.filter((d) => d.msLeft > 0);
     }
   }
 
@@ -1143,33 +1044,37 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.pizzaGrabbed = false;
   }
 
-  /** Bend down to the box, grab a slice, and wolf it down. */
+  /** Reach back to the box by the barbecue, grab a slice, and wolf it down. */
   private updatePizzaSlice(dtMs: number, ctx: BattleContext): void {
     const t = (this.actionT += dtMs / PIZZA_EAT_MS);
-    const BEND = 0.28, LIFT = 0.45, EAT_END = 0.9;
+    const TURN = 0.22, LIFT = 0.4, EAT_END = 0.9;
+    /** Arm angle that brings the (shortened) arm's fist up to his mouth, as at the barbecue. */
     const EAT_ARM = 2.6;
-    if (!this.pizzaGrabbed && t >= BEND) {
+    if (!this.pizzaGrabbed && t >= TURN) {
       this.pizzaGrabbed = true;
       const slice = this.pizza?.takeSlice();
       if (slice) {
         slice.destroy();
         this.held.setTexture(YARD.slice).setScale(artScale(2.4)).setRotation(Math.PI).setVisible(true);
       } else {
-        // The dogs got the last one first: straighten up again.
-        this.actionT = 1 - t;
+        // The dogs got the last one first: never mind.
+        this.actionT = Math.max(this.actionT, 1 - TURN);
       }
     }
     const got = this.held.visible && this.held.texture.key === YARD.slice;
-    if (t < BEND || !got) {
-      const k = Math.sin(Math.min(1, this.actionT) * Math.PI);
-      this.rig.rotation = -0.32 * k;
-      this.armFront.rotation = 0.55 * k;
+    if (t < TURN || !got) {
+      // Reach back to the box behind him.
+      const k = t < TURN ? Phaser.Math.Easing.Quadratic.Out(t / TURN) : Math.max(0, (1 - t) / TURN);
+      this.armBack.rotation = -1.4 * k;
+      this.rig.rotation = 0.06 * k;
     } else if (t < LIFT) {
-      const k = (t - BEND) / (LIFT - BEND);
-      this.rig.rotation = -0.32 * (1 - k);
-      this.armFront.rotation = 0.55 + (EAT_ARM - 0.55) * Phaser.Math.Easing.Quadratic.Out(k);
+      const k = (t - TURN) / (LIFT - TURN);
+      this.armBack.rotation = -1.4 * (1 - k);
+      this.rig.rotation = 0.06 * (1 - k);
+      this.armFront.rotation = EAT_ARM * Phaser.Math.Easing.Quadratic.Out(k);
       this.armFront.scaleY = artScale(1 - 0.5 * k);
     } else if (t < EAT_END) {
+      this.armBack.rotation = 0;
       this.rig.rotation = 0;
       this.armFront.rotation = EAT_ARM + Math.sin(this.time * 18) * 0.06;
       this.armFront.scaleY = artScale(0.5);
@@ -1217,8 +1122,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.pizza = null;
     this.kit?.img.destroy();
     this.kit = null;
-    for (const d of this.decoys) d.img.destroy();
-    this.decoys = [];
   }
 
   override destroy(fromScene?: boolean): void {
@@ -1416,19 +1319,31 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.rageGlow.alpha = raging ? 0.75 + Math.sin(t * 20) * 0.2 : 0.1 + rage * 0.28 + Math.sin(t * 5) * 0.05 * rage + this.rage * 0.25;
     this.rageGlow.setTint(raging ? 0xff1a00 : this.look.outfit >= 5 ? 0xff4a00 : 0xff2050);
 
-    // Steam from his ears, and flames off his hair at the top tier.
+    // Steam from his ears; at the top tier he is properly boiling over.
     if (this.alive && rage > 0.2) {
       this.steamTimer -= dt * 1000;
       if (this.steamTimer <= 0) {
-        this.steamTimer = this.look.hairStyle === 'flames' ? 30 : 220 - rage * 140;
+        this.steamTimer = this.look.outfit >= 5 ? 60 : 220 - rage * 140;
         const hx = this.x + (RIG.neck.x + 30) * this.scaleX;
         const hy = this.y + (RIG.neck.y - 90) * this.scaleY;
-        if (this.look.hairStyle === 'flames') ctx.fx.flameBurst(hx - 30 + Math.random() * 50, hy - 20, 1);
-        else ctx.fx.dust(hx + 10, hy + 40, 1);
+        ctx.fx.dust(hx + 10, hy + 40, 1);
       }
     }
   }
 }
+
+/** What he can grab from the shed: all swung like the baseball bat, and all can be stolen. */
+interface ShedWeapon {
+  key: string;
+  /** As in "MIJN ...!" */
+  name: string;
+}
+const SHED_WEAPONS: readonly ShedWeapon[] = [
+  { key: YARD.bat, name: 'KNUPPEL' },
+  { key: YARD.shovel, name: 'SCHEP' },
+  { key: YARD.rake, name: 'HARK' },
+  { key: YARD.broom, name: 'BEZEM' },
+];
 
 /** What he says after a slice of pizza. */
 const PIZZA_WORDS = ['MMMM, PIZZA!', 'NOG EEN PUNTJE!', 'SMULLEN!'];
@@ -1440,7 +1355,8 @@ const SHOUTS = ['GRAAAAH!', 'WEG!!', 'MIJN GAZON!', 'AAARGH!', 'FOEI!', 'STOUTE 
 function pickHoseTarget(dogs: readonly Dog[], fromX: number): Dog | null {
   let best: Dog | null = null;
   for (const d of dogs) {
-    if (d.alive && d.x > fromX - 760 && (!best || d.x > best.x)) best = d;
+    // Dogs right at his feet are under the nozzle, so the front line starts a step in front of him.
+    if (d.alive && d.x > fromX - 760 && d.x < fromX - HOSE_MIN_REACH && (!best || d.x > best.x)) best = d;
   }
   return best;
 }

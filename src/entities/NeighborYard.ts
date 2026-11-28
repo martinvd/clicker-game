@@ -17,6 +17,8 @@ const RATTLE_WORDS = ['KLANG!', 'BONK!', 'RAMMEL!', 'KLETTER!'];
  */
 export class NeighborYard {
   readonly bbqGrill = { x: BBQ_POS.x, y: BBQ_POS.y - 72 };
+  /** Where a delivered pizza box goes: on the grass right next to the barbecue. */
+  readonly pizzaSpot = { x: BBQ_POS.x - 92, y: BBQ_POS.y - 30 };
   private readonly scene: Phaser.Scene;
   private readonly fx: Effects;
   private readonly wife: Phaser.GameObjects.Image;

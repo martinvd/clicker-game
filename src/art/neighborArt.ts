@@ -36,7 +36,7 @@ const OUTFITS: OutfitColors[] = [
   { main: '#c0392b', dark: '#7d1f16', accent: '#1d1d1d', pants: '#3e5c8a', pantsDark: '#243a5e', shoe: '#5a3a22' }, // torn flannel
   { main: '#5f6b3a', dark: '#3a4223', accent: '#8b7a45', pants: '#4c5530', pantsDark: '#2f351d', shoe: '#2a2018' }, // camo
   { main: '#8d969f', dark: '#4c535a', accent: '#c9ced3', pants: '#3a3f44', pantsDark: '#202326', shoe: '#1c1c1c' }, // trash armor
-  { main: '#2a0d12', dark: '#120406', accent: '#ff6a1a', pants: '#1c0a0c', pantsDark: '#0b0304', shoe: '#120607' }, // demonic
+  { main: '#f4f1ea', dark: '#c4bcab', accent: '#d33a2f', pants: '#3a3a3a', pantsDark: '#1e1e1e', shoe: '#1c1c1c' }, // furious cook
 ];
 
 export function createNeighborTextures(scene: Phaser.Scene, level: number, look: NeighborLook): void {
@@ -233,32 +233,32 @@ function drawTorso(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors
       break;
     }
     case 5: {
-      // Demonic: charred hide with molten cracks.
-      c.fillStyle = linear(c, 0, 0, 0, 180, [[0, '#3a0d14'], [1, '#0e0305']]);
-      c.fillRect(0, 0, 200, 180);
-      c.strokeStyle = '#ffae3a';
-      c.shadowColor = '#ff3d00';
-      c.shadowBlur = 12;
+      // A cook boiling over: stained chef's jacket, double row of buttons, red neckerchief.
+      for (let i = 0; i < 6; i++) {
+        c.fillStyle = ['rgba(190,60,30,0.45)', 'rgba(120,80,30,0.35)', 'rgba(230,150,40,0.4)'][i % 3];
+        ellipse(c, 30 + rnd() * 140, 50 + rnd() * 110, 7 + rnd() * 9, 5 + rnd() * 6, rnd() * 3);
+        c.fill();
+      }
+      c.strokeStyle = 'rgba(0,0,0,0.18)';
       c.lineWidth = 3;
-      for (let i = 0; i < 7; i++) {
-        let x = rnd() * 200, y = rnd() * 60 + 20;
-        c.beginPath();
-        c.moveTo(x, y);
-        for (let k = 0; k < 4; k++) {
-          x += -20 + rnd() * 40;
-          y += 10 + rnd() * 20;
-          c.lineTo(x, y);
+      c.beginPath();
+      c.moveTo(cx + 18, 20);
+      c.lineTo(cx + 6, 178);
+      c.stroke();
+      for (let i = 0; i < 4; i++) {
+        for (const dx of [-2, 34]) {
+          outlined(c, [() => ellipse(c, cx + dx - i * 2, 50 + i * 26, 5, 5)], '#e8e2d2', 'rgba(60,50,40,0.8)', 1.2);
         }
-        c.stroke();
       }
-      c.shadowBlur = 0;
-      // Chains.
-      c.strokeStyle = '#8e8e8e';
-      c.lineWidth = 3;
-      for (let i = 0; i < 9; i++) {
-        ellipse(c, 20 + i * 20, 40 + i * 12, 8, 5, -0.6);
-        c.stroke();
-      }
+      outlined(c, [() => {
+        c.beginPath();
+        c.moveTo(cx - 40, 14);
+        c.quadraticCurveTo(cx, 44, cx + 40, 14);
+        c.lineTo(cx + 16, 40);
+        c.lineTo(cx + 4, 62);
+        c.lineTo(cx - 8, 40);
+        c.closePath();
+      }], linear(c, 0, 14, 0, 62, [[0, '#e5473b'], [1, '#a82a22']]), OUTLINE, 2);
       break;
     }
   }
@@ -272,20 +272,6 @@ function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, s
   const rnd = seeded(seed * 31 + (yell ? 7 : 3));
   const cx = 80, cy = 92;
   const skin = linear(c, 0, 30, 0, 160, [[0, shade(L.skin, 1.08)], [1, shade(L.skin, 0.78)]]);
-
-  // Horns behind the head.
-  if (L.horns) {
-    for (const side of [-1, 1]) {
-      const g = linear(c, 0, 0, 0, 60, [[0, '#fff2c0'], [0.35, '#6b1010'], [1, '#1d0406']]);
-      outlined(c, [() => {
-        c.beginPath();
-        c.moveTo(cx + side * 26, 52);
-        c.bezierCurveTo(cx + side * 60, 40, cx + side * 66, 10, cx + side * 52, -4 + 8);
-        c.bezierCurveTo(cx + side * 50, 18, cx + side * 40, 34, cx + side * 14, 44);
-        c.closePath();
-      }], g, OUTLINE, 2.5);
-    }
-  }
 
   // Neck, ear, head shape.
   outlined(c, [
@@ -417,7 +403,7 @@ function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, s
   }
 
   // Brows: thick and angled down towards the nose, lower with rage.
-  c.fillStyle = L.outfit >= 5 ? '#1a0505' : shade(L.hair, 0.8);
+  c.fillStyle = shade(L.hair, 0.8);
   const browDrop = 4 + L.rage * 8;
   poly(c, [[cx - 42, cy - 30 + browDrop], [cx - 14, cy - 34 + browDrop * 0.2], [cx - 14, cy - 26 + browDrop * 0.2], [cx - 40, cy - 22 + browDrop]]);
   c.fill();
@@ -556,31 +542,13 @@ function drawHair(c: CanvasRenderingContext2D, L: NeighborLook, cx: number, cy: 
       c.fill();
       c.stroke();
       break;
-    case 'flames': {
-      const g = linear(c, 0, cy - 130, 0, cy - 30, [[0, 'rgba(255,240,140,0.2)'], [0.4, '#ffd23a'], [0.75, '#ff6a00'], [1, '#c01010']]);
-      c.fillStyle = g;
-      c.shadowColor = '#ff5a00';
-      c.shadowBlur = 18;
-      c.beginPath();
-      c.moveTo(cx - 46, cy - 26);
-      for (let i = 0; i < 7; i++) {
-        const t = i / 6;
-        const x = cx - 46 + t * 94;
-        c.quadraticCurveTo(x - 8, cy - 80 - rnd() * 40, x + 6, cy - 60 - Math.sin(t * Math.PI) * 30);
-      }
-      c.lineTo(cx + 48, cy - 10);
-      c.quadraticCurveTo(cx, cy - 50, cx - 46, cy - 26);
-      c.closePath();
-      c.fill();
-      break;
-    }
   }
   c.restore();
 }
 
 function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) {
   const x = 32;
-  const bare = L.outfit === 1 || L.outfit === 3 || L.outfit === 5;
+  const bare = L.outfit === 1 || L.outfit === 3;
   const sleeve = bare ? L.skin : o.main;
   const armor = L.outfit === 4;
   outlined(c, [
@@ -627,7 +595,7 @@ function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) 
     c.stroke();
   }
   // Arm hair.
-  if (bare && L.outfit !== 5) {
+  if (bare) {
     c.strokeStyle = 'rgba(70,40,30,0.5)';
     c.lineWidth = 1.2;
     for (let i = 0; i < 18; i++) {
@@ -647,13 +615,6 @@ function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) 
     c.lineTo(x - 8 + i * 8, 146);
     c.stroke();
   }
-  if (L.outfit === 5) {
-    c.fillStyle = '#f2e6c8';
-    for (let i = 0; i < 4; i++) {
-      poly(c, [[x - 14 + i * 9, 146], [x - 11 + i * 9, 156], [x - 8 + i * 9, 146]]);
-      c.fill();
-    }
-  }
 }
 
 function drawLeg(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) {
@@ -672,6 +633,18 @@ function drawLeg(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) 
       c.lineTo(x + 20, y + 6);
       c.stroke();
     }
+  }
+  if (L.outfit === 5) {
+    // Checked chef's trousers.
+    c.save();
+    c.beginPath();
+    c.roundRect(x - 21, 0, 42, 108, 14);
+    c.clip();
+    c.fillStyle = 'rgba(255,255,255,0.55)';
+    for (let y = 0; y < 108; y += 8) {
+      for (let xx = x - 21 + ((y / 8) % 2) * 6; xx < x + 21; xx += 12) c.fillRect(xx, y, 6, 4);
+    }
+    c.restore();
   }
   if (L.outfit === 2) {
     // Ripped knee.

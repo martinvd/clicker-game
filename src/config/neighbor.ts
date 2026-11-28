@@ -39,18 +39,15 @@ export interface NeighborStats {
   /** Half the opening angle of the spray cone, in radians. */
   hoseConeHalfAngle: number;
   hoseRange: number;
-  /** His wife throws a first-aid kit from the window once he is hurt. Dogs can snatch it. */
+  /** His wife throws a first-aid kit from the window once he is hurt; he catches it and heals at once. */
   wifeIntervalMs: number;
   wifeHealFrac: number;
   /** Fraction of max HP below which she starts helping. */
   wifeHpThreshold: number;
-  /** Barbecue: he eats a sausage to heal and lobs another onto the lawn to lure dogs away. */
+  /** Barbecue: he eats a sausage to heal. */
   bbqIntervalMs: number;
   bbqHealFrac: number;
   bbqHpThreshold: number;
-  /** Share of the dogs that run after the lure sausage. */
-  bbqLureShare: number;
-  bbqMunchMs: number;
   /** Pizza delivery: a courier brings a pizza, he eats it slice by slice. Dogs can steal slices. */
   pizzaIntervalMs: number;
   pizzaHpThreshold: number;
@@ -82,10 +79,9 @@ export interface NeighborLook {
   outfit: 0 | 1 | 2 | 3 | 4 | 5;
   skin: string;
   hair: string;
-  hairStyle: 'combover' | 'messy' | 'spikes' | 'mohawk' | 'flames';
+  hairStyle: 'combover' | 'messy' | 'spikes' | 'mohawk';
   stubble: number;
   glowingEyes: boolean;
-  horns: boolean;
   veins: boolean;
 }
 
@@ -126,22 +122,20 @@ export function neighborStats(level: number): NeighborStats {
     hoseIntervalMs: Math.max(8000, 16000 - 400 * n),
     hoseDurationMs: Math.min(3600, 2200 + 80 * n),
     hoseDps: throwDamage * 1.5,
-    hosePushSpeed: Math.min(380, 240 + 8 * n),
+    hosePushSpeed: Math.min(1300, 1000 + 20 * n),
     hoseConeHalfAngle: Math.min(0.3, 0.2 + 0.005 * n),
     hoseRange: 780,
-    wifeIntervalMs: Math.max(8000, 20000 - 900 * n),
+    wifeIntervalMs: Math.max(6000, 15000 - 800 * n),
     wifeHealFrac: Math.min(0.22, 0.12 + 0.005 * n),
     wifeHpThreshold: 0.75,
-    bbqIntervalMs: Math.max(9000, 22000 - 900 * n),
+    bbqIntervalMs: Math.max(7000, 17000 - 800 * n),
     bbqHealFrac: Math.min(0.18, 0.08 + 0.005 * n),
     bbqHpThreshold: 0.85,
-    bbqLureShare: Math.min(0.6, 0.35 + 0.015 * n),
-    bbqMunchMs: Math.min(3500, 2000 + 80 * n),
     pizzaIntervalMs: Math.max(15000, 28000 - 800 * n),
     pizzaHpThreshold: 0.8,
     pizzaSlices: 6,
     pizzaSliceHealFrac: Math.min(0.06, 0.03 + 0.002 * n),
-    pizzaEatIntervalMs: Math.max(700, 1500 - 50 * n),
+    pizzaEatIntervalMs: Math.max(2500, 4500 - 100 * n),
     pizzaMunchMs: 2400,
     batIntervalMs: Math.max(22000, 34000 - 600 * n),
     batAttacks: 4 + Math.floor(n / 3),
@@ -167,16 +161,15 @@ function mixHex(a: string, b: string, t: number): string {
 export function neighborLook(level: number): NeighborLook {
   const rage = 1 - Math.pow(0.86, level - 1);
   const outfit = neighborOutfit(level);
-  const hairStyles: NeighborLook['hairStyle'][] = ['combover', 'messy', 'spikes', 'mohawk', 'mohawk', 'flames'];
+  const hairStyles: NeighborLook['hairStyle'][] = ['combover', 'messy', 'spikes', 'mohawk', 'mohawk', 'spikes'];
   return {
     rage,
     outfit,
-    skin: mixHex('#f2c4a0', outfit >= 5 ? '#c0283a' : '#e0705a', Math.min(1, rage * 1.1)),
-    hair: outfit >= 5 ? '#ff7a1a' : mixHex('#6b5a4a', '#2a1f1a', rage),
+    skin: mixHex('#f2c4a0', outfit >= 5 ? '#d9503c' : '#e0705a', Math.min(1, rage * 1.1)),
+    hair: outfit >= 5 ? '#8c8c8c' : mixHex('#6b5a4a', '#2a1f1a', rage),
     hairStyle: hairStyles[outfit],
     stubble: Math.min(1, rage * 1.4),
-    glowingEyes: outfit >= 3,
-    horns: outfit >= 5,
+    glowingEyes: outfit === 3 || outfit === 4,
     veins: rage > 0.35,
   };
 }
