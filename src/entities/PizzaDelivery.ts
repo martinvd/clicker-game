@@ -11,6 +11,8 @@ const DROP_MS = 650;
 /** A dog this close to the box for this long snatches a slice. */
 const STEAL_RANGE = { x: 70, y: 45 };
 const STEAL_MS = 400;
+/** Every so often a dog sneaks over to the box to try its luck. */
+const RAID_MS = { min: 3500, max: 6500 };
 const BOX_SCALE = 1.25;
 const SLICE_SCALE = 1.4;
 
@@ -32,6 +34,8 @@ export class PizzaDelivery {
   private stateMs = 0;
   private walkT = 0;
   private stealMs = 0;
+  private raidMs = Phaser.Math.Between(RAID_MS.min, RAID_MS.max);
+  private raider: Dog | null = null;
   private fadeMs = -1;
   readonly spot: Phaser.Math.Vector2;
 
@@ -87,10 +91,13 @@ export class PizzaDelivery {
       }
     }
     if (!this.ready) return null;
-    const thief = ctx.dogs.find((d) => d.alive && !d.isLured && Math.abs(d.x - this.spot.x) < STEAL_RANGE.x && Math.abs(d.y - this.spot.y) < STEAL_RANGE.y);
+    this.sendRaider(dtMs, ctx);
+    const near = (d: Dog) => Math.abs(d.x - this.spot.x) < STEAL_RANGE.x && Math.abs(d.y - this.spot.y) < STEAL_RANGE.y;
+    const thief = ctx.dogs.find((d) => d.alive && (d === this.raider || !d.isLured) && near(d));
     this.stealMs = thief ? this.stealMs + dtMs : Math.max(0, this.stealMs - dtMs);
     if (!thief || this.stealMs < STEAL_MS) return null;
     this.stealMs = 0;
+    if (thief === this.raider) this.raider = null;
     const slice = this.takeSlice();
     if (!slice) return null;
     ctx.fx.floatText(this.spot.x, this.spot.y - 60, 'GEJAT!', '#ffe066', 30, true);
@@ -98,6 +105,20 @@ export class PizzaDelivery {
     // Off it goes with the slice, to eat it halfway across the lawn.
     thief.lureTo(Phaser.Math.Between(620, 820), thief.y + Phaser.Math.Between(-20, 20), munchMs, slice.setScale(artScale(1.2)));
     return thief;
+  }
+
+  /** Now and then one of the dogs runs over to the box by the barbecue. */
+  private sendRaider(dtMs: number, ctx: BattleContext): void {
+    if (this.raider && (!this.raider.alive || !this.raider.isLured)) this.raider = null;
+    if (this.raider) return;
+    this.raidMs -= dtMs;
+    if (this.raidMs > 0) return;
+    this.raidMs = Phaser.Math.Between(RAID_MS.min, RAID_MS.max);
+    const candidates = ctx.dogs.filter((d) => d.alive && !d.isLured);
+    if (candidates.length === 0) return;
+    this.raider = Phaser.Utils.Array.GetRandom(candidates);
+    // It waits at the box long enough to grab a slice.
+    this.raider.lureTo(this.spot.x - 20, this.spot.y + Phaser.Math.Between(-8, 8), STEAL_MS + 600);
   }
 
   private updateCourier(dtMs: number, ctx: BattleContext): void {

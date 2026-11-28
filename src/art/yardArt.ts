@@ -14,6 +14,9 @@ export const YARD = {
   shed: 'yard-shed',
   shedDoor: 'yard-shed-door',
   bat: 'yard-bat',
+  shovel: 'yard-shovel',
+  rake: 'yard-rake',
+  broom: 'yard-broom',
   courier: 'yard-courier',
   pizzaBoxClosed: 'yard-pizza-closed',
   pizzaBox: 'yard-pizza-box',
@@ -33,6 +36,7 @@ const OUTLINE = 'rgba(30,12,10,0.92)';
 
 export function createYardTextures(scene: Phaser.Scene): void {
   createShedTextures(scene);
+  createShedToolTextures(scene);
   createPizzaTextures(scene);
   // The neighbor's wife: curlers, cat-eye glasses, flowery dressing gown, waving a plaster.
   makeTexture(scene, YARD.wife, 96, 92, (c) => {
@@ -478,5 +482,84 @@ export function createPizzaTextures(scene: Phaser.Scene): void {
       ellipse(c, x, y, 2.8, 2.8);
       c.fill();
     }
+  });
+}
+
+/** A wooden handle down the middle of a 40-wide tool texture, from y0 to y1. */
+function drawToolHandle(c: CanvasRenderingContext2D, y0: number, y1: number): void {
+  outlined(c, [() => roundRect(c, 17, y0, 6, y1 - y0, 3)], linear(c, 17, 0, 23, 0, [[0, '#9a6a34'], [0.5, '#d8a868'], [1, '#7a4e22']]), OUTLINE, 1.5);
+}
+
+/** Other things he can grab from the shed instead of the bat. Same layout: grip at the top, business end at the bottom. */
+export function createShedToolTextures(scene: Phaser.Scene): void {
+  // Shovel: D-grip, long handle, steel blade.
+  makeTexture(scene, YARD.shovel, 40, 132, (c) => {
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 4;
+    c.beginPath();
+    c.roundRect(11, 1, 18, 12, 5);
+    c.stroke();
+    c.strokeStyle = '#2a2a30';
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.roundRect(11, 1, 18, 12, 5);
+    c.stroke();
+    drawToolHandle(c, 10, 92);
+    outlined(c, [() => {
+      c.beginPath();
+      c.moveTo(8, 90);
+      c.lineTo(32, 90);
+      c.lineTo(33, 114);
+      c.quadraticCurveTo(20, 132, 7, 114);
+      c.closePath();
+    }], linear(c, 8, 0, 32, 0, [[0, '#7c8590'], [0.45, '#dfe5ea'], [1, '#6b7480']]), OUTLINE, 2);
+    c.fillStyle = 'rgba(120,70,30,0.35)';
+    ellipse(c, 15, 112, 4, 3);
+    c.fill();
+  });
+
+  // Rake: handle and a row of steel tines.
+  makeTexture(scene, YARD.rake, 40, 132, (c) => {
+    drawToolHandle(c, 2, 112);
+    outlined(c, [() => roundRect(c, 2, 108, 36, 7, 3)], linear(c, 0, 108, 0, 115, [[0, '#9aa3ad'], [1, '#5c646e']]), OUTLINE, 1.8);
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 3.6;
+    for (let x = 5; x <= 35; x += 6) {
+      c.beginPath();
+      c.moveTo(x, 114);
+      c.lineTo(x, 129);
+      c.stroke();
+    }
+    c.strokeStyle = '#b9c1c9';
+    c.lineWidth = 1.8;
+    for (let x = 5; x <= 35; x += 6) {
+      c.beginPath();
+      c.moveTo(x, 114);
+      c.lineTo(x, 129);
+      c.stroke();
+    }
+  });
+
+  // Broom: handle, red band and a bushy head of bristles.
+  makeTexture(scene, YARD.broom, 40, 132, (c) => {
+    drawToolHandle(c, 2, 96);
+    outlined(c, [() => {
+      c.beginPath();
+      c.moveTo(12, 94);
+      c.lineTo(28, 94);
+      c.lineTo(37, 129);
+      c.lineTo(3, 129);
+      c.closePath();
+    }], linear(c, 0, 94, 0, 129, [[0, '#e8c25a'], [1, '#b8862e']]), OUTLINE, 2);
+    c.strokeStyle = 'rgba(110,70,20,0.55)';
+    c.lineWidth = 1;
+    for (let i = 0; i < 9; i++) {
+      const x = 14 + i * 1.6;
+      c.beginPath();
+      c.moveTo(x, 100);
+      c.lineTo(5 + i * 3.8, 128);
+      c.stroke();
+    }
+    outlined(c, [() => roundRect(c, 11, 92, 18, 7, 2)], '#d33a2f', OUTLINE, 1.5);
   });
 }
