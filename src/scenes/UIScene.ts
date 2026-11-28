@@ -1,0 +1,31 @@
+import Phaser from 'phaser';
+import type { GameState } from '../core/GameState';
+import { Banner } from '../ui/Banner';
+import { Hud } from '../ui/Hud';
+import { UpgradePanel } from '../ui/UpgradePanel';
+
+/**
+ * The interface layer, drawn above the battle in its own scene so camera shake,
+ * slow motion and bloom on the battlefield never touch the HUD or the shop.
+ */
+export class UIScene extends Phaser.Scene {
+  private hud!: Hud;
+  private panel!: UpgradePanel;
+
+  constructor() {
+    super('UI');
+  }
+
+  create(): void {
+    const state = this.registry.get('state') as GameState;
+    this.hud = new Hud(this, state);
+    this.panel = new UpgradePanel(this, state);
+    const banner = new Banner(this, 230);
+    state.events.on('banner', ({ title, subtitle, color }) => banner.show(title, subtitle, color));
+  }
+
+  update(time: number, delta: number): void {
+    this.hud.update(delta);
+    this.panel.update(time);
+  }
+}

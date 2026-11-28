@@ -1,0 +1,719 @@
+import Phaser from 'phaser';
+import type { NeighborLook, ProjectileKind } from '../config/neighbor';
+import { ellipse, linear, makeTexture, outlined, poly, radial, seeded, shade } from './canvas';
+
+/**
+ * The neighbor is a rig too: legs, torso, two arms and a head, facing left towards the dogs.
+ * Each level gets fresh textures because his outfit, skin and face change as his rage grows.
+ */
+export const NEIGHBOR_PARTS = {
+  torso: { w: 200, h: 180, ox: 100, oy: 172 },
+  head: { w: 160, h: 170, ox: 80, oy: 160 },
+  arm: { w: 64, h: 156, ox: 32, oy: 16 },
+  leg: { w: 60, h: 132, ox: 30, oy: 6 },
+} as const;
+
+export type NeighborPart = 'torso' | 'head' | 'headYell' | 'arm' | 'leg';
+export const neighborKey = (level: number, part: NeighborPart) => `neighbor-${level}-${part}`;
+export const projectileKey = (kind: ProjectileKind) => `proj-${kind}`;
+
+const OUTLINE = 'rgba(30,12,10,0.92)';
+
+interface OutfitColors {
+  main: string;
+  dark: string;
+  accent: string;
+  pants: string;
+  pantsDark: string;
+  shoe: string;
+}
+
+const OUTFITS: OutfitColors[] = [
+  { main: '#8fb7e8', dark: '#557fb8', accent: '#f4f4f4', pants: '#a8c6ef', pantsDark: '#6f93c8', shoe: '#f7d9e8' }, // bathrobe
+  { main: '#f2efe6', dark: '#c9c2ae', accent: '#c99a3a', pants: '#4f6fa5', pantsDark: '#344d7a', shoe: '#f0f0f0' }, // stained tank top
+  { main: '#c0392b', dark: '#7d1f16', accent: '#1d1d1d', pants: '#3e5c8a', pantsDark: '#243a5e', shoe: '#5a3a22' }, // torn flannel
+  { main: '#5f6b3a', dark: '#3a4223', accent: '#8b7a45', pants: '#4c5530', pantsDark: '#2f351d', shoe: '#2a2018' }, // camo
+  { main: '#8d969f', dark: '#4c535a', accent: '#c9ced3', pants: '#3a3f44', pantsDark: '#202326', shoe: '#1c1c1c' }, // trash armor
+  { main: '#2a0d12', dark: '#120406', accent: '#ff6a1a', pants: '#1c0a0c', pantsDark: '#0b0304', shoe: '#120607' }, // demonic
+];
+
+export function createNeighborTextures(scene: Phaser.Scene, level: number, look: NeighborLook): void {
+  const P = NEIGHBOR_PARTS;
+  const o = OUTFITS[look.outfit];
+  makeTexture(scene, neighborKey(level, 'torso'), P.torso.w, P.torso.h, (c) => drawTorso(c, look, o, level));
+  makeTexture(scene, neighborKey(level, 'head'), P.head.w, P.head.h, (c) => drawHead(c, look, false, level));
+  makeTexture(scene, neighborKey(level, 'headYell'), P.head.w, P.head.h, (c) => drawHead(c, look, true, level));
+  makeTexture(scene, neighborKey(level, 'arm'), P.arm.w, P.arm.h, (c) => drawArm(c, look, o));
+  makeTexture(scene, neighborKey(level, 'leg'), P.leg.w, P.leg.h, (c) => drawLeg(c, look, o));
+}
+
+export function destroyNeighborTextures(scene: Phaser.Scene, level: number): void {
+  for (const part of ['torso', 'head', 'headYell', 'arm', 'leg'] as const) {
+    const key = neighborKey(level, part);
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+  }
+}
+
+function drawTorso(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors, seed: number) {
+  const cx = 100;
+  const rnd = seeded(seed * 97 + 13);
+  const shirtFill = linear(c, 0, 10, 0, 170, [[0, shade(o.main, 1.12)], [0.6, o.main], [1, o.dark]]);
+  const bareShoulders = L.outfit === 1 || L.outfit === 3;
+  const shapes = [
+    // Shoulders / chest.
+    () => {
+      c.beginPath();
+      c.roundRect(cx - 72, 14, 144, 92, 40);
+    },
+    // The belly.
+    () => ellipse(c, cx - 4, 112, 82, 62),
+  ];
+  // Skin underneath for bare shoulders.
+  if (bareShoulders) outlined(c, shapes, L.skin, OUTLINE, 3);
+  else outlined(c, shapes, shirtFill, OUTLINE, 3);
+
+  c.save();
+  c.beginPath();
+  c.roundRect(cx - 72, 14, 144, 92, 40);
+  c.ellipse(cx - 4, 112, 82, 62, 0, 0, Math.PI * 2);
+  c.clip();
+
+  switch (L.outfit) {
+    case 0: {
+      // Bathrobe: stripes, open V with undershirt and chest hair, a belt.
+      c.strokeStyle = 'rgba(255,255,255,0.35)';
+      c.lineWidth = 5;
+      for (let x = cx - 90; x < cx + 100; x += 22) {
+        c.beginPath();
+        c.moveTo(x, 0);
+        c.lineTo(x + 12, 180);
+        c.stroke();
+      }
+      c.fillStyle = '#fbfbf7';
+      poly(c, [[cx - 30, 14], [cx + 20, 14], [cx + 2, 120], [cx - 16, 120]]);
+      c.fill();
+      c.strokeStyle = 'rgba(90,60,40,0.6)';
+      c.lineWidth = 1.4;
+      for (let i = 0; i < 26; i++) {
+        const x = cx - 18 + rnd() * 30, y = 18 + rnd() * 30;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.quadraticCurveTo(x + 3, y + 2, x + 1, y + 5);
+        c.stroke();
+      }
+      c.fillStyle = o.dark;
+      c.fillRect(cx - 100, 118, 200, 14);
+      c.fillStyle = o.accent;
+      ellipse(c, cx - 30, 125, 10, 7);
+      c.fill();
+      break;
+    }
+    case 1: {
+      // Stained tank top over a hairy belly.
+      c.fillStyle = shirtFill;
+      c.beginPath();
+      c.moveTo(cx - 40, 14);
+      c.quadraticCurveTo(cx - 4, 50, cx + 34, 14);
+      c.lineTo(cx + 74, 40);
+      c.lineTo(cx + 90, 180);
+      c.lineTo(cx - 95, 180);
+      c.lineTo(cx - 72, 40);
+      c.closePath();
+      c.fill();
+      for (let i = 0; i < 7; i++) {
+        c.fillStyle = i % 2 ? 'rgba(201,154,58,0.55)' : 'rgba(150,90,40,0.4)';
+        ellipse(c, cx - 60 + rnd() * 110, 60 + rnd() * 100, 6 + rnd() * 12, 4 + rnd() * 9, rnd() * 3);
+        c.fill();
+      }
+      // Belly sticking out under the shirt.
+      c.fillStyle = shade(L.skin, 0.95);
+      ellipse(c, cx - 8, 168, 60, 18);
+      c.fill();
+      c.fillStyle = shade(L.skin, 0.6);
+      ellipse(c, cx - 10, 162, 3, 4);
+      c.fill();
+      break;
+    }
+    case 2: {
+      // Torn flannel: plaid lines plus rips showing skin.
+      c.strokeStyle = 'rgba(0,0,0,0.35)';
+      c.lineWidth = 7;
+      for (let x = cx - 100; x < cx + 100; x += 26) {
+        c.beginPath();
+        c.moveTo(x, 0);
+        c.lineTo(x, 180);
+        c.stroke();
+      }
+      for (let y = 10; y < 180; y += 26) {
+        c.beginPath();
+        c.moveTo(0, y);
+        c.lineTo(200, y);
+        c.stroke();
+      }
+      c.strokeStyle = 'rgba(255,230,120,0.35)';
+      c.lineWidth = 2;
+      for (let x = cx - 87; x < cx + 100; x += 26) {
+        c.beginPath();
+        c.moveTo(x, 0);
+        c.lineTo(x, 180);
+        c.stroke();
+      }
+      for (let i = 0; i < 4; i++) {
+        const x = cx - 50 + rnd() * 90, y = 50 + rnd() * 90;
+        c.fillStyle = L.skin;
+        c.strokeStyle = OUTLINE;
+        c.lineWidth = 1.5;
+        poly(c, [[x - 12, y], [x - 4, y - 9], [x + 2, y - 3], [x + 10, y - 10], [x + 13, y + 4], [x + 2, y + 10], [x - 6, y + 6]]);
+        c.fill();
+        c.stroke();
+      }
+      break;
+    }
+    case 3: {
+      // Camo tank, war paint, and a bandolier of beer cans.
+      for (let i = 0; i < 18; i++) {
+        c.fillStyle = [o.dark, o.accent, '#2d3018'][i % 3];
+        ellipse(c, rnd() * 200, rnd() * 180, 10 + rnd() * 16, 6 + rnd() * 10, rnd() * 3);
+        c.fill();
+      }
+      c.fillStyle = L.skin;
+      poly(c, [[cx - 72, 14], [cx - 44, 14], [cx - 56, 50], [cx - 80, 50]]);
+      c.fill();
+      poly(c, [[cx + 72, 14], [cx + 44, 14], [cx + 56, 50], [cx + 80, 50]]);
+      c.fill();
+      c.save();
+      c.translate(cx, 80);
+      c.rotate(-0.6);
+      c.fillStyle = '#4a3420';
+      c.fillRect(-120, -9, 240, 18);
+      for (let x = -80; x <= 80; x += 22) {
+        c.fillStyle = linear(c, x - 6, 0, x + 6, 0, [[0, '#9aa0a6'], [0.5, '#f2f4f6'], [1, '#8a9096']]);
+        c.fillRect(x - 6, -14, 12, 26);
+        c.fillStyle = '#c0392b';
+        c.fillRect(x - 6, -5, 12, 7);
+      }
+      c.restore();
+      break;
+    }
+    case 4: {
+      // Trash-can armour: dented plate, rivets, a tyre belt.
+      c.fillStyle = linear(c, 30, 0, 170, 0, [[0, '#5a6168'], [0.45, '#c7ccd1'], [0.55, '#9aa1a8'], [1, '#41474d']]);
+      c.fillRect(0, 0, 200, 180);
+      c.strokeStyle = 'rgba(0,0,0,0.35)';
+      c.lineWidth = 3;
+      for (let y = 30; y < 180; y += 34) {
+        c.beginPath();
+        c.moveTo(0, y);
+        c.quadraticCurveTo(100, y + 10, 200, y);
+        c.stroke();
+      }
+      c.fillStyle = '#e6e9ec';
+      for (let i = 0; i < 14; i++) {
+        ellipse(c, 20 + (i % 7) * 26, 44 + Math.floor(i / 7) * 68, 3, 3);
+        c.fill();
+      }
+      for (let i = 0; i < 3; i++) {
+        c.fillStyle = 'rgba(0,0,0,0.25)';
+        ellipse(c, 50 + rnd() * 100, 50 + rnd() * 80, 10, 6, rnd() * 3);
+        c.fill();
+      }
+      c.fillStyle = '#1b1b1b';
+      c.fillRect(0, 140, 200, 22);
+      c.strokeStyle = '#3a3a3a';
+      c.lineWidth = 3;
+      for (let x = 0; x < 200; x += 12) {
+        c.beginPath();
+        c.moveTo(x, 142);
+        c.lineTo(x + 6, 160);
+        c.stroke();
+      }
+      break;
+    }
+    case 5: {
+      // Demonic: charred hide with molten cracks.
+      c.fillStyle = linear(c, 0, 0, 0, 180, [[0, '#3a0d14'], [1, '#0e0305']]);
+      c.fillRect(0, 0, 200, 180);
+      c.strokeStyle = '#ffae3a';
+      c.shadowColor = '#ff3d00';
+      c.shadowBlur = 12;
+      c.lineWidth = 3;
+      for (let i = 0; i < 7; i++) {
+        let x = rnd() * 200, y = rnd() * 60 + 20;
+        c.beginPath();
+        c.moveTo(x, y);
+        for (let k = 0; k < 4; k++) {
+          x += -20 + rnd() * 40;
+          y += 10 + rnd() * 20;
+          c.lineTo(x, y);
+        }
+        c.stroke();
+      }
+      c.shadowBlur = 0;
+      // Chains.
+      c.strokeStyle = '#8e8e8e';
+      c.lineWidth = 3;
+      for (let i = 0; i < 9; i++) {
+        ellipse(c, 20 + i * 20, 40 + i * 12, 8, 5, -0.6);
+        c.stroke();
+      }
+      break;
+    }
+  }
+  // Shading on the belly.
+  c.fillStyle = radial(c, cx - 30, 90, 10, 120, [[0, 'rgba(255,255,255,0.18)'], [0.6, 'rgba(255,255,255,0)'], [1, 'rgba(0,0,0,0.35)']]);
+  c.fillRect(0, 0, 200, 180);
+  c.restore();
+}
+
+function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, seed: number) {
+  const rnd = seeded(seed * 31 + (yell ? 7 : 3));
+  const cx = 80, cy = 92;
+  const skin = linear(c, 0, 30, 0, 160, [[0, shade(L.skin, 1.08)], [1, shade(L.skin, 0.78)]]);
+
+  // Horns behind the head.
+  if (L.horns) {
+    for (const side of [-1, 1]) {
+      const g = linear(c, 0, 0, 0, 60, [[0, '#fff2c0'], [0.35, '#6b1010'], [1, '#1d0406']]);
+      outlined(c, [() => {
+        c.beginPath();
+        c.moveTo(cx + side * 26, 52);
+        c.bezierCurveTo(cx + side * 60, 40, cx + side * 66, 10, cx + side * 52, -4 + 8);
+        c.bezierCurveTo(cx + side * 50, 18, cx + side * 40, 34, cx + side * 14, 44);
+        c.closePath();
+      }], g, OUTLINE, 2.5);
+    }
+  }
+
+  // Neck, ear, head shape.
+  outlined(c, [
+    () => {
+      c.beginPath();
+      c.roundRect(cx - 26, 120, 52, 44, 14);
+    },
+    () => ellipse(c, cx + 42, cy + 4, 12, 17),
+    () => ellipse(c, cx, cy, 48, 56),
+    // Heavy jaw.
+    () => ellipse(c, cx - 4, cy + 30, 46, 34),
+    // Big nose sticking out to the left.
+    () => ellipse(c, cx - 46, cy + 6, 16, 13),
+  ], skin, OUTLINE, 3);
+
+  // Ear detail.
+  c.strokeStyle = shade(L.skin, 0.6);
+  c.lineWidth = 2;
+  ellipse(c, cx + 42, cy + 4, 6, 10);
+  c.stroke();
+
+  // Nose shading and nostril.
+  c.fillStyle = 'rgba(200,60,60,' + (0.15 + L.rage * 0.35) + ')';
+  ellipse(c, cx - 48, cy + 6, 13, 10);
+  c.fill();
+  c.fillStyle = 'rgba(60,20,20,0.8)';
+  ellipse(c, cx - 50, cy + 13, 4, 2.5);
+  c.fill();
+
+  // Stubble.
+  if (L.stubble > 0.05) {
+    c.fillStyle = `rgba(40,30,30,${0.25 + L.stubble * 0.5})`;
+    const n = Math.round(60 + L.stubble * 140);
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * (0.05 + rnd() * 0.9);
+      const r = 30 + rnd() * 28;
+      const x = cx - 4 + Math.cos(a) * r * 1.1, y = cy + 14 + Math.sin(a) * r * 0.7;
+      c.fillRect(x, y, 1.6, 1.6);
+    }
+  }
+
+  // Mouth.
+  const mx = cx - 22, my = cy + 34;
+  if (yell) {
+    c.fillStyle = '#3a0508';
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 3;
+    ellipse(c, mx, my + 4, 22 + L.rage * 6, 16 + L.rage * 8);
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#ff6f7d';
+    ellipse(c, mx + 2, my + 14 + L.rage * 4, 12, 6);
+    c.fill();
+    c.fillStyle = '#fffbe8';
+    c.fillRect(mx - 16, my - 10 - L.rage * 4, 32, 6);
+    for (let i = 0; i < 4; i++) {
+      poly(c, [[mx - 16 + i * 8, my + 14 + L.rage * 6], [mx - 12 + i * 8, my + 6], [mx - 8 + i * 8, my + 14 + L.rage * 6]]);
+      c.fill();
+    }
+  } else {
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 3.5;
+    c.beginPath();
+    if (L.rage < 0.3) {
+      // A grumpy frown.
+      c.moveTo(mx - 18, my + 6);
+      c.quadraticCurveTo(mx, my - 6, mx + 18, my + 6);
+      c.stroke();
+    } else {
+      // A clenched grimace.
+      c.fillStyle = '#fffbe8';
+      c.beginPath();
+      c.roundRect(mx - 20, my - 6, 40, 14, 5);
+      c.fill();
+      c.stroke();
+      c.lineWidth = 1.5;
+      for (let i = 1; i < 5; i++) {
+        c.beginPath();
+        c.moveTo(mx - 20 + i * 8, my - 6);
+        c.lineTo(mx - 20 + i * 8, my + 8);
+        c.stroke();
+      }
+      c.beginPath();
+      c.moveTo(mx - 20, my + 1);
+      c.lineTo(mx + 20, my + 1);
+      c.stroke();
+    }
+  }
+
+  // Eyes: near eye (right, bigger) and far eye (left, smaller, by the nose).
+  for (const [ex, ey, er] of [[cx - 26, cy - 14, 9], [cx + 6, cy - 16, 12]] as const) {
+    if (L.glowingEyes) {
+      c.fillStyle = radial(c, ex, ey, 0, er * 2.6, [[0, 'rgba(255,80,40,0.9)'], [1, 'rgba(255,0,0,0)']]);
+      ellipse(c, ex, ey, er * 2.6, er * 2.2);
+      c.fill();
+    }
+    c.fillStyle = L.glowingEyes ? '#ffd23a' : '#fffaf0';
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 2;
+    ellipse(c, ex, ey, er, er * (yell ? 1.15 : 0.9));
+    c.fill();
+    c.stroke();
+    if (!L.glowingEyes && L.rage > 0.15) {
+      c.strokeStyle = 'rgba(220,30,30,0.7)';
+      c.lineWidth = 1;
+      for (let i = 0; i < 4 + L.rage * 6; i++) {
+        const a = rnd() * Math.PI * 2;
+        c.beginPath();
+        c.moveTo(ex + Math.cos(a) * er, ey + Math.sin(a) * er * 0.9);
+        c.lineTo(ex + Math.cos(a) * er * 0.45, ey + Math.sin(a) * er * 0.4);
+        c.stroke();
+      }
+    }
+    const pr = Math.max(1.6, er * (0.42 - L.rage * 0.22));
+    c.fillStyle = L.glowingEyes ? '#7a0000' : '#1a1210';
+    ellipse(c, ex - 2, ey + 1, pr, pr * (L.glowingEyes ? 1.6 : 1));
+    c.fill();
+    if (!L.glowingEyes) {
+      c.fillStyle = '#ffffff';
+      ellipse(c, ex - 3.5, ey - 1.5, 1.6, 1.6);
+      c.fill();
+    }
+    // Eye bags.
+    c.strokeStyle = 'rgba(90,40,60,0.45)';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.arc(ex, ey + 2, er * 1.05, Math.PI * 0.2, Math.PI * 0.8);
+    c.stroke();
+  }
+
+  // Brows: thick and angled down towards the nose, lower with rage.
+  c.fillStyle = L.outfit >= 5 ? '#1a0505' : shade(L.hair, 0.8);
+  const browDrop = 4 + L.rage * 8;
+  poly(c, [[cx - 42, cy - 30 + browDrop], [cx - 14, cy - 34 + browDrop * 0.2], [cx - 14, cy - 26 + browDrop * 0.2], [cx - 40, cy - 22 + browDrop]]);
+  c.fill();
+  poly(c, [[cx - 8, cy - 26 + browDrop * 0.9], [cx + 24, cy - 40], [cx + 26, cy - 32], [cx - 6, cy - 18 + browDrop * 0.9]]);
+  c.fill();
+
+  // Forehead wrinkles and veins.
+  c.strokeStyle = 'rgba(80,30,30,0.35)';
+  c.lineWidth = 1.6;
+  for (let i = 0; i < 3; i++) {
+    c.beginPath();
+    c.moveTo(cx - 28, cy - 50 + i * 6);
+    c.quadraticCurveTo(cx, cy - 54 + i * 6, cx + 24, cy - 50 + i * 6);
+    c.stroke();
+  }
+  if (L.veins) {
+    c.strokeStyle = '#7a1a6a';
+    c.lineWidth = 2.6;
+    c.beginPath();
+    c.moveTo(cx + 18, cy - 62);
+    c.lineTo(cx + 12, cy - 52);
+    c.lineTo(cx + 20, cy - 46);
+    c.lineTo(cx + 14, cy - 38);
+    c.moveTo(cx + 12, cy - 52);
+    c.lineTo(cx + 4, cy - 54);
+    c.stroke();
+  }
+
+  // Hair.
+  drawHair(c, L, cx, cy, rnd);
+
+  // Sweat drop when he is still just grumpy.
+  if (L.rage < 0.2) {
+    c.fillStyle = 'rgba(140,200,255,0.9)';
+    c.beginPath();
+    c.moveTo(cx + 30, cy - 34);
+    c.quadraticCurveTo(cx + 38, cy - 20, cx + 30, cy - 18);
+    c.quadraticCurveTo(cx + 22, cy - 20, cx + 30, cy - 34);
+    c.fill();
+  }
+}
+
+function drawHair(c: CanvasRenderingContext2D, L: NeighborLook, cx: number, cy: number, rnd: () => number) {
+  c.save();
+  c.strokeStyle = OUTLINE;
+  c.lineWidth = 2;
+  c.fillStyle = L.hair;
+  switch (L.hairStyle) {
+    case 'combover':
+      // A sad comb-over across a bald dome, tufts at the sides.
+      ellipse(c, cx + 44, cy - 18, 9, 16, 0.3);
+      c.fill();
+      c.stroke();
+      c.lineWidth = 3;
+      c.strokeStyle = L.hair;
+      for (let i = 0; i < 4; i++) {
+        c.beginPath();
+        c.moveTo(cx + 38, cy - 36 - i * 4);
+        c.quadraticCurveTo(cx, cy - 66 - i * 3, cx - 36, cy - 44 - i * 2);
+        c.stroke();
+      }
+      break;
+    case 'messy':
+    case 'spikes': {
+      const spikes = L.hairStyle === 'spikes' ? 9 : 12;
+      const len = L.hairStyle === 'spikes' ? 26 : 14;
+      c.beginPath();
+      c.moveTo(cx - 44, cy - 24);
+      for (let i = 0; i <= spikes; i++) {
+        const a = Math.PI * (1.05 + (i / spikes) * 0.95);
+        const r1 = 52, r2 = 52 + len * (0.6 + rnd() * 0.6);
+        const a2 = a + 0.08;
+        c.lineTo(cx + Math.cos(a) * r1, cy - 6 + Math.sin(a) * r1);
+        c.lineTo(cx + Math.cos(a2) * r2, cy - 6 + Math.sin(a2) * r2);
+      }
+      c.lineTo(cx + 48, cy - 6);
+      c.quadraticCurveTo(cx, cy - 46, cx - 44, cy - 24);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      break;
+    }
+    case 'mohawk':
+      c.beginPath();
+      c.moveTo(cx - 30, cy - 44);
+      for (let i = 0; i < 7; i++) {
+        const t = i / 6;
+        const x = cx - 30 + t * 64;
+        const y = cy - 52 - Math.sin(t * Math.PI) * 12;
+        c.lineTo(x - 2, y);
+        c.lineTo(x + 4, y - 34 - rnd() * 12);
+      }
+      c.lineTo(cx + 36, cy - 40);
+      c.quadraticCurveTo(cx, cy - 58, cx - 30, cy - 44);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      break;
+    case 'flames': {
+      const g = linear(c, 0, cy - 130, 0, cy - 30, [[0, 'rgba(255,240,140,0.2)'], [0.4, '#ffd23a'], [0.75, '#ff6a00'], [1, '#c01010']]);
+      c.fillStyle = g;
+      c.shadowColor = '#ff5a00';
+      c.shadowBlur = 18;
+      c.beginPath();
+      c.moveTo(cx - 46, cy - 26);
+      for (let i = 0; i < 7; i++) {
+        const t = i / 6;
+        const x = cx - 46 + t * 94;
+        c.quadraticCurveTo(x - 8, cy - 80 - rnd() * 40, x + 6, cy - 60 - Math.sin(t * Math.PI) * 30);
+      }
+      c.lineTo(cx + 48, cy - 10);
+      c.quadraticCurveTo(cx, cy - 50, cx - 46, cy - 26);
+      c.closePath();
+      c.fill();
+      break;
+    }
+  }
+  c.restore();
+}
+
+function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) {
+  const x = 32;
+  const bare = L.outfit === 1 || L.outfit === 3 || L.outfit === 5;
+  const sleeve = bare ? L.skin : o.main;
+  const armor = L.outfit === 4;
+  outlined(c, [
+    () => {
+      c.beginPath();
+      c.roundRect(x - 20, 4, 40, 70, 18);
+    },
+    () => {
+      c.beginPath();
+      c.roundRect(x - 16, 56, 32, 70, 14);
+    },
+    () => ellipse(c, x, 132, 19, 18),
+  ], L.skin, OUTLINE, 3);
+  // Sleeve.
+  c.fillStyle = linear(c, x - 20, 0, x + 20, 0, [[0, shade(sleeve, 1.1)], [1, shade(sleeve, 0.8)]]);
+  c.beginPath();
+  c.roundRect(x - 20, 4, 40, bare ? 0 : L.outfit === 2 ? 84 : 66, 18);
+  c.fill();
+  if (L.outfit === 2) {
+    c.strokeStyle = 'rgba(0,0,0,0.3)';
+    c.lineWidth = 5;
+    for (let y = 16; y < 84; y += 22) {
+      c.beginPath();
+      c.moveTo(x - 20, y);
+      c.lineTo(x + 20, y);
+      c.stroke();
+    }
+  }
+  if (armor) {
+    c.fillStyle = linear(c, x - 20, 0, x + 20, 0, [[0, '#6b737b'], [0.5, '#d4d8dc'], [1, '#50575e']]);
+    c.beginPath();
+    c.roundRect(x - 26, 0, 52, 40, 20);
+    c.fill();
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 2;
+    c.stroke();
+    c.fillStyle = '#d9dde2';
+    for (let i = 0; i < 3; i++) {
+      poly(c, [[x - 16 + i * 14, 4], [x - 12 + i * 14, -12 + 12], [x - 8 + i * 14, 4]]);
+    }
+    c.beginPath();
+    c.roundRect(x - 17, 92, 34, 30, 6);
+    c.fill();
+    c.stroke();
+  }
+  // Arm hair.
+  if (bare && L.outfit !== 5) {
+    c.strokeStyle = 'rgba(70,40,30,0.5)';
+    c.lineWidth = 1.2;
+    for (let i = 0; i < 18; i++) {
+      const y = 70 + (i % 9) * 6, xx = x - 10 + Math.floor(i / 9) * 12;
+      c.beginPath();
+      c.moveTo(xx, y);
+      c.lineTo(xx + 3, y + 3);
+      c.stroke();
+    }
+  }
+  // Knuckles.
+  c.strokeStyle = shade(L.skin, 0.6);
+  c.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    c.beginPath();
+    c.moveTo(x - 10 + i * 8, 140);
+    c.lineTo(x - 8 + i * 8, 146);
+    c.stroke();
+  }
+  if (L.outfit === 5) {
+    c.fillStyle = '#f2e6c8';
+    for (let i = 0; i < 4; i++) {
+      poly(c, [[x - 14 + i * 9, 146], [x - 11 + i * 9, 156], [x - 8 + i * 9, 146]]);
+      c.fill();
+    }
+  }
+}
+
+function drawLeg(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) {
+  const x = 30;
+  const pants = linear(c, x - 20, 0, x + 20, 0, [[0, shade(o.pants, 1.1)], [1, o.pantsDark]]);
+  outlined(c, [() => {
+    c.beginPath();
+    c.roundRect(x - 21, 0, 42, 108, 14);
+  }], pants, OUTLINE, 3);
+  if (L.outfit === 0) {
+    c.strokeStyle = 'rgba(255,255,255,0.4)';
+    c.lineWidth = 4;
+    for (let y = 14; y < 108; y += 18) {
+      c.beginPath();
+      c.moveTo(x - 20, y);
+      c.lineTo(x + 20, y + 6);
+      c.stroke();
+    }
+  }
+  if (L.outfit === 2) {
+    // Ripped knee.
+    c.fillStyle = L.skin;
+    poly(c, [[x - 12, 56], [x - 2, 50], [x + 10, 58], [x + 4, 66], [x - 8, 64]]);
+    c.fill();
+  }
+  // Shoe: fluffy slippers for the early neighbors, boots later.
+  if (L.outfit <= 1) {
+    outlined(c, [() => ellipse(c, x - 8, 118, 28, 12)], o.shoe, OUTLINE, 2.5);
+    c.fillStyle = 'rgba(255,255,255,0.7)';
+    for (let i = 0; i < 6; i++) {
+      ellipse(c, x - 28 + i * 8, 110, 5, 5);
+      c.fill();
+    }
+  } else {
+    outlined(c, [
+      () => {
+        c.beginPath();
+        c.roundRect(x - 22, 96, 44, 24, 8);
+      },
+      () => {
+        c.beginPath();
+        c.roundRect(x - 36, 108, 60, 18, 8);
+      },
+    ], o.shoe, OUTLINE, 2.5);
+    c.fillStyle = 'rgba(0,0,0,0.45)';
+    c.fillRect(x - 36, 120, 60, 6);
+  }
+}
+
+// ---------- projectiles ----------
+
+export function createProjectileTextures(scene: Phaser.Scene): void {
+  makeTexture(scene, projectileKey('slipper'), 46, 26, (c) => {
+    outlined(c, [() => ellipse(c, 23, 15, 20, 8)], '#f7c6dc', OUTLINE, 2);
+    c.fillStyle = '#ffffff';
+    for (let i = 0; i < 5; i++) {
+      ellipse(c, 14 + i * 5, 9, 4, 4);
+      c.fill();
+    }
+  });
+  makeTexture(scene, projectileKey('gnome'), 38, 52, (c) => {
+    outlined(c, [
+      () => poly(c, [[19, 0], [32, 20], [6, 20]]),
+      () => ellipse(c, 19, 24, 10, 8),
+      () => {
+        c.beginPath();
+        c.roundRect(7, 30, 24, 20, 6);
+      },
+    ], '#3a6fd8', OUTLINE, 2);
+    c.fillStyle = '#e03131';
+    poly(c, [[19, 0], [32, 20], [6, 20]]);
+    c.fill();
+    c.fillStyle = '#f4c7a1';
+    ellipse(c, 19, 23, 8, 6);
+    c.fill();
+    c.fillStyle = '#ffffff';
+    poly(c, [[10, 25], [28, 25], [19, 40]]);
+    c.fill();
+  });
+  makeTexture(scene, projectileKey('can'), 24, 38, (c) => {
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(3, 2, 18, 34, 4);
+    }], linear(c, 3, 0, 21, 0, [[0, '#8e959c'], [0.45, '#f4f6f8'], [1, '#7c838a']]), OUTLINE, 2);
+    c.fillStyle = '#d6336c';
+    c.fillRect(3, 12, 18, 12);
+    c.fillStyle = '#ffd43b';
+    c.fillRect(3, 16, 18, 3);
+  });
+  makeTexture(scene, projectileKey('brick'), 44, 26, (c) => {
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(2, 3, 40, 20, 3);
+    }], linear(c, 0, 3, 0, 23, [[0, '#d9603b'], [1, '#8f2f17']]), OUTLINE, 2);
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    for (const [x, y] of [[10, 9], [26, 14], [34, 8]] as const) {
+      ellipse(c, x, y, 2.5, 2);
+      c.fill();
+    }
+  });
+  makeTexture(scene, projectileKey('fireball'), 56, 56, (c) => {
+    c.fillStyle = radial(c, 28, 28, 0, 28, [[0, '#ffffff'], [0.2, '#fff3a0'], [0.45, '#ff9a1a'], [0.75, 'rgba(255,40,0,0.6)'], [1, 'rgba(255,0,0,0)']]);
+    ellipse(c, 28, 28, 28, 28);
+    c.fill();
+  });
+}

@@ -1,0 +1,37 @@
+import Phaser from 'phaser';
+import type { UpgradeId } from '../config/upgrades';
+
+/** Every event the game emits, with its payload. Scenes talk to each other only through these. */
+export interface GameEvents {
+  'bones:changed': { bones: number; delta: number };
+  'upgrade:purchased': { id: UpgradeId; level: number };
+  'neighbor:spawned': { level: number };
+  'neighbor:damaged': { hp: number; maxHp: number; amount: number; crit: boolean };
+  'neighbor:defeated': { level: number; bounty: number };
+  'frenzy:charge': { progress: number; active: boolean };
+  'frenzy:start': { durationMs: number };
+  'frenzy:end': Record<string, never>;
+  'dogs:count': { alive: number; max: number };
+  'banner': { title: string; subtitle?: string; color: number };
+}
+
+export type GameEventName = keyof GameEvents;
+
+/** A thin typed wrapper over Phaser's emitter. */
+export class EventBus {
+  private readonly emitter = new Phaser.Events.EventEmitter();
+
+  on<K extends GameEventName>(event: K, fn: (payload: GameEvents[K]) => void, context?: unknown): this {
+    this.emitter.on(event, fn, context);
+    return this;
+  }
+
+  off<K extends GameEventName>(event: K, fn: (payload: GameEvents[K]) => void, context?: unknown): this {
+    this.emitter.off(event, fn, context);
+    return this;
+  }
+
+  emit<K extends GameEventName>(event: K, payload: GameEvents[K]): void {
+    this.emitter.emit(event, payload);
+  }
+}
