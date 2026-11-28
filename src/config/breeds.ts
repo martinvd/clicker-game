@@ -60,7 +60,7 @@ export const BREEDS: readonly DogBreed[] = [
       snout: 0.55, bulk: 0.95, brows: 1, teeth: 0.9, collar: 'armor', scars: true, markings: 'tan', tail: 'spiked' },
   },
   {
-    tier: 5, name: 'Hellehond', hp: 2600, damage: 400, attackIntervalMs: 560, speed: 235, scale: 1.2, trail: 'embers',
+    tier: 5, name: 'Vuurhond', hp: 2600, damage: 400, attackIntervalMs: 560, speed: 235, scale: 1.2, trail: 'embers',
     look: { fur: '#241015', furDark: '#0a0306', belly: '#ff5a1a', eye: '#fff2a0', eyeGlow: '#ff6a00', ears: 'horns',
       snout: 0.7, bulk: 0.8, brows: 1, teeth: 1, collar: 'armor', scars: true, markings: 'flames', tail: 'spiked' },
   },
