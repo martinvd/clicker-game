@@ -105,6 +105,34 @@ export class NeighborYard {
     });
   }
 
+  /** Her mouth, for the speech balloon when she calls out of the window. */
+  readonly wifeMouth = { x: WINDOW_SILL.x - 2, y: WINDOW_SILL.y - 34 };
+
+  /** She pops up in the window to call out to him, stays `ms`, and ducks back in. */
+  wifePeek(ms: number): void {
+    if (this.wifeBusy) return;
+    this.wifeBusy = true;
+    const w = this.wife.setVisible(true).setRotation(0);
+    sfx.window(WINDOW_SILL.x);
+    this.scene.tweens.chain({
+      targets: w,
+      tweens: [
+        { scaleY: artScale(0.85), duration: 280, ease: 'Back.easeOut' },
+        // Leaning out, hands on the sill.
+        { rotation: -0.08, duration: 240, yoyo: true, repeat: Math.max(0, Math.round(ms / 480) - 1), ease: 'Sine.easeInOut' },
+        {
+          scaleY: 0,
+          duration: 220,
+          ease: 'Quad.easeIn',
+          onComplete: () => {
+            w.setVisible(false);
+            this.wifeBusy = false;
+          },
+        },
+      ],
+    });
+  }
+
   /** Flames leap up when he grabs a sausage. */
   flareGrill(): void {
     this.flareMs = 900;
