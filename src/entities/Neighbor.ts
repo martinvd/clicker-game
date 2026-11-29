@@ -447,6 +447,17 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.idleChatTimer = 7000 + Math.random() * 5000;
   }
 
+  /** His balloon is up. */
+  get speaking(): boolean {
+    return this.bubble.showing;
+  }
+
+  /** Answer someone (his wife at the window): goes through unless he is already talking. */
+  answer(text: string, tone: BubbleTone = 'grumble'): void {
+    if (!this.alive || this.bubble.showing) return;
+    this.say(text, tone, true);
+  }
+
   private get mood(): number {
     if (this.mode === 'raging') return 2;
     const hurt = this.hp / this.stats.maxHp < 0.25 ? 1 : 0;
