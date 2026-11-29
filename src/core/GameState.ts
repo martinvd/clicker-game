@@ -11,6 +11,7 @@ interface SaveData {
   levels: Partial<UpgradeLevels>;
   neighborLevel: number;
   kennelWear?: number[];
+  kennelSlots?: number[];
 }
 
 /**
@@ -25,6 +26,8 @@ export class GameState {
   neighborLevel = 1;
   /** Wear of each kennel in the yard (0 new .. 1 collapses), in the order they stand. */
   kennelWear: number[] = [];
+  /** Which yard slot each of those kennels stands on, so a reload puts them back where they were. */
+  kennelSlots: number[] = [];
   readonly levels: UpgradeLevels = Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as UpgradeLevels;
 
   /** Set once the player restarts: from then on nothing may write the old game back. */
@@ -87,6 +90,7 @@ export class GameState {
   /** A kennel collapsed: it is gone, and a bought one has to be bought again. */
   loseKennel(index: number): void {
     this.kennelWear.splice(index, 1);
+    this.kennelSlots.splice(index, 1);
     if (this.levels.kennel > 0) {
       this.levels.kennel -= 1;
       this.cachedStats = deriveStats(this.levels);
@@ -108,6 +112,7 @@ export class GameState {
       levels: this.levels,
       neighborLevel: this.neighborLevel,
       kennelWear: this.kennelWear,
+      kennelSlots: this.kennelSlots,
     };
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -134,6 +139,7 @@ export class GameState {
         this.levels[u.id] = Math.max(0, Math.min(u.maxLevel, lvl));
       }
       this.kennelWear = Array.isArray(data.kennelWear) ? data.kennelWear.map((w) => Math.max(0, Math.min(0.99, Number(w) || 0))) : [];
+      this.kennelSlots = Array.isArray(data.kennelSlots) ? data.kennelSlots.map((n) => Math.floor(Number(n))) : [];
       this.cachedStats = deriveStats(this.levels);
     } catch {
       // A corrupt save starts a fresh game.
