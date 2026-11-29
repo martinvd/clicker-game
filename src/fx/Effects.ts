@@ -36,15 +36,19 @@ export class Effects {
   private readonly streaks: Emitter;
   private readonly droplets: Emitter;
   private readonly mist: Emitter;
-  private readonly steam: Emitter;
   private readonly breath: Emitter;
+  private readonly bbqSmokeE: Emitter;
   private readonly all: Emitter[] = [];
 
   private readonly textPool: Phaser.GameObjects.Text[] = [];
   private activeTexts = 0;
   private lastCoinAt = 0;
+  private smokeWind = 0;
 
   private readonly scene: Phaser.Scene;
+
+  /** Called when something heavy hits the lawn (stomps, slams, bricks), so the garden can react. */
+  onGroundImpact: ((x: number, y: number, radius: number) => void) | null = null;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -187,13 +191,17 @@ export class Effects {
       tint: [0xffffff, 0xeef4ff],
       gravityY: -40,
     });
-    this.steam = add(FX.puff, {
-      speedY: { min: -90, max: -40 },
-      speedX: { min: -15, max: 25 },
-      lifespan: { min: 900, max: 1500 },
-      scale: { start: 0.25, end: 1.1 },
-      alpha: { start: 0.4, end: 0 },
-      tint: [0x8a8a92, 0xb0b0b8, 0xd0d0d6],
+    // Barbecue smoke lives longer than steam so the wind can carry it across the lawn.
+    this.bbqSmokeE = add(FX.puff, {
+      speedY: { min: -60, max: -30 },
+      speedX: { onEmit: () => this.smokeWind * 55 + (Math.random() - 0.5) * 20 },
+      accelerationX: { onEmit: () => this.smokeWind * 70 },
+      // Non-zero so Phaser applies acceleration at all.
+      accelerationY: -6,
+      lifespan: { min: 2200, max: 3400 },
+      scale: { start: 0.4, end: 2.2 },
+      alpha: { start: 0.85, end: 0, ease: 'Quad.easeIn' },
+      tint: [0x6e6e78, 0x8a8a94, 0xa4a4ac],
     });
   }
 
@@ -277,9 +285,10 @@ export class Effects {
     this.breath.explode(2, x, y);
   }
 
-  /** Barbecue smoke drifting up. */
-  bbqSmoke(x: number, y: number, count = 1): void {
-    this.steam.explode(count, x, y);
+  /** Barbecue smoke drifting up and blown along by the wind (-1..1, negative blows left). */
+  bbqSmoke(x: number, y: number, count = 1, wind = 0): void {
+    this.smokeWind = wind;
+    this.bbqSmokeE.explode(count, x, y);
   }
 
   /** Green pluses and a soft ring when the neighbor gets health back. */
@@ -304,6 +313,7 @@ export class Effects {
 
   /** A brick slamming into the lawn: clay chips, a puff of dust and a sharp ring. */
   brickImpact(x: number, y: number): void {
+    this.onGroundImpact?.(x, y + 10, 70);
     this.shards.setParticleTint([0xc2552f, 0x8f2f17, 0xd9d2c3, 0xa8431f]);
     this.shards.explode(14, x, y);
     this.stars.setParticleTint(0xffffff);
@@ -313,6 +323,7 @@ export class Effects {
   }
 
   shockwave(x: number, y: number, color: number): void {
+    this.onGroundImpact?.(x, y, 150);
     this.ring(x, y, color, 0.3, 4.2, 520, 0.35);
     this.ring(x, y, 0xffffff, 0.2, 2.8, 380, 0.35);
     this.dustE.explode(26, x, y);

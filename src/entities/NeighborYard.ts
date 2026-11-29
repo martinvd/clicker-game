@@ -30,6 +30,7 @@ export class NeighborYard {
   private readonly shedDoor: Phaser.GameObjects.Image;
   private rattleMs = 0;
   private rattleTextTimer = 0;
+  private wind = 0;
 
   constructor(scene: Phaser.Scene, fx: Effects) {
     this.scene = scene;
@@ -109,10 +110,12 @@ export class NeighborYard {
   flareGrill(): void {
     this.flareMs = 900;
     this.fx.flameBurst(this.bbqGrill.x, this.bbqGrill.y, 12);
-    this.fx.bbqSmoke(this.bbqGrill.x, this.bbqGrill.y - 10, 4);
+    this.fx.bbqSmoke(this.bbqGrill.x, this.bbqGrill.y - 10, 4, this.wind);
   }
 
-  update(dtMs: number): void {
+  /** `wind` is the WorldClock's wind (-1..1): it carries the barbecue smoke. */
+  update(dtMs: number, wind = 0): void {
+    this.wind = wind;
     if (this.rattleMs > 0) {
       this.rattleMs -= dtMs;
       const shake = this.rattleMs > 0 ? (Math.random() - 0.5) * 5 : 0;
@@ -130,8 +133,8 @@ export class NeighborYard {
     this.smokeTimer -= dtMs;
     if (this.flareMs > 0) this.flareMs -= dtMs;
     if (this.smokeTimer <= 0) {
-      this.smokeTimer = this.flareMs > 0 ? 70 : 420;
-      this.fx.bbqSmoke(this.bbqGrill.x + Phaser.Math.Between(-20, 20), this.bbqGrill.y - 6, 1);
+      this.smokeTimer = this.flareMs > 0 ? 70 : 200;
+      this.fx.bbqSmoke(this.bbqGrill.x + Phaser.Math.Between(-20, 20), this.bbqGrill.y - 6, 1, wind);
       if (this.flareMs > 0) this.fx.flameBurst(this.bbqGrill.x + Phaser.Math.Between(-25, 25), this.bbqGrill.y, 2);
       else if (Math.random() < 0.3) this.fx.embers(this.bbqGrill.x + Phaser.Math.Between(-25, 25), this.bbqGrill.y, 1);
     }

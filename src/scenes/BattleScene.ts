@@ -11,6 +11,7 @@ import { UPGRADE_BY_ID, type UpgradeId } from '../config/upgrades';
 import { formatNumber } from '../core/format';
 import type { GameState } from '../core/GameState';
 import { Dog } from '../entities/Dog';
+import { Garden } from '../entities/Garden';
 import { Kennel } from '../entities/Kennel';
 import { Neighbor } from '../entities/Neighbor';
 import { NeighborYard } from '../entities/NeighborYard';
@@ -46,6 +47,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   cat: ShedCat | null = null;
   intermission = false;
   world!: WorldClock;
+  garden!: Garden;
 
   private kennels: Kennel[] = [];
   private projectiles: Projectile[] = [];
@@ -80,6 +82,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
 
     this.buildBackdrop();
     this.yard = new NeighborYard(this, this.fx);
+    this.garden = new Garden(this, this.fx);
+    this.fx.onGroundImpact = (x, y, r) => this.garden.impact(x, y, r);
     this.ensureBreedTextures(this.state.levels.breed);
     for (let i = 0; i < this.state.stats.kennels; i++) this.addKennel(false);
     this.spawnNeighbor();
@@ -156,8 +160,9 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.dogs = this.dogs.filter((d) => d.active);
     for (const dog of this.dogs) dog.update(dt, this);
 
-    this.yard.update(dt);
+    this.yard.update(dt, this.world.wind);
     this.neighbor?.update(dt, this);
+    this.garden.update(dt, this);
     this.updateProjectiles(dt);
     this.world.update(realDt);
     this.atmosphere.update(realDt);
@@ -248,6 +253,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const n = new Neighbor(this, NEIGHBOR_POS.x, NEIGHBOR_POS.y, this.state.neighborLevel);
     this.neighbor = n;
     this.intermission = true;
+    this.garden.tidy();
     this.state.events.emit('neighbor:spawned', { level: n.stats.level });
     this.state.events.emit('neighbor:damaged', { hp: n.hp, maxHp: n.stats.maxHp, amount: 0, crit: false });
     n.rise(this, () => {

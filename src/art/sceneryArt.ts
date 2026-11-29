@@ -124,19 +124,7 @@ export function createSceneryTextures(scene: Phaser.Scene): void {
       ellipse(c, 1000 + rnd() * 560, top + 30 + rnd() * (h - top - 50), 20 + rnd() * 40, 6 + rnd() * 10);
       c.fill();
     }
-    // Flowers on our side.
-    for (let i = 0; i < 40; i++) {
-      const x = rnd() * 700, y = top + 10 + rnd() * (h - top - 20);
-      c.fillStyle = ['#ffd6e8', '#fff3a0', '#ffffff', '#ffb3c1'][i % 4];
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2;
-        ellipse(c, x + Math.cos(a) * 2.6, y + Math.sin(a) * 2.6, 2, 2);
-        c.fill();
-      }
-      c.fillStyle = '#ffb000';
-      ellipse(c, x, y, 1.5, 1.5);
-      c.fill();
-    }
+    // The flowers on our side are separate objects so the dogs can trample them (see Garden).
   }, 1);
 
   makeTexture(scene, SCENERY.house, 440, 330, (c) => drawNeighborHouse(c), 1);

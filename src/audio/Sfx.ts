@@ -1308,6 +1308,28 @@ class SoundEngine {
     this.creakInto(v.o, v.t, 0.5 + Math.random() * 0.4, 380 + Math.random() * 200);
   }
 
+  /** A plastic garden chair tipping over: a hollow clack, then a couple of rattling bounces. */
+  chairTopple(x: number): void {
+    if (!this.gate('chair', 250)) return;
+    const v = this.out(x, 0.7, 0.6, 0.2);
+    if (!v) return;
+    const { o, t } = v;
+    this.knock(o, t, 640 + Math.random() * 120, 0.8, 6);
+    this.thump(o, t, 70, 0.12, 0.35);
+    this.knock(o, t + 0.13, 880 + Math.random() * 100, 0.45, 5);
+    this.knock(o, t + 0.21, 760, 0.25, 5);
+    this.grains(o, t + 0.05, 0.3, 5, 900, 2600, 0.12);
+  }
+
+  /** A clump of flowers trodden flat: a soft leafy crunch. */
+  flowerSquash(x: number): void {
+    if (!this.gate('flower', 180)) return;
+    const v = this.out(x, 0.3, 0.3, 0.05);
+    if (!v) return;
+    this.burst(v.o, v.t, { type: 'bandpass', f: 2400, q: 1.2, d: 0.09, g: 0.25 });
+    this.grains(v.o, v.t, 0.12, 4, 1800, 4200, 0.08);
+  }
+
   /** Hammer on nails: tok tok tok. */
   hammer(x: number, hits = 3): void {
     const v = this.out(x, hits * 0.18 + 0.3, 0.7, 0.25);
