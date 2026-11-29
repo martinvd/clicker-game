@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { createFxTextures } from '../art/fxArt';
+import { createGardenTextures } from '../art/gardenArt';
 import { createIconTextures } from '../art/iconArt';
 import { createProjectileTextures } from '../art/neighborArt';
 import { createYardTextures } from '../art/yardArt';
@@ -36,6 +37,7 @@ export class BootScene extends Phaser.Scene {
     createSkyTextures(this);
     createProjectileTextures(this);
     createYardTextures(this);
+    createGardenTextures(this);
     createStreetTextures(this);
     createIconTextures(this);
 

@@ -59,6 +59,13 @@ export class WorldClock {
   storm = 0;
   /** How wet the lawn is: soaks up during rain and dries slowly afterwards. */
   wetness = 0;
+  /**
+   * Wind, -1..1. Negative blows to the left, from his yard over ours, which is where it mostly comes from.
+   * Gusty, and stronger the worse the weather.
+   */
+  wind = -0.15;
+
+  private windTime = Math.random() * 1000;
 
   private weatherLeft: number;
   private lastStep = -1;
@@ -107,6 +114,7 @@ export class WorldClock {
     this.rain = approach(this.rain, target.rain, s / 7);
     this.storm = approach(this.storm, target.storm, s / 5);
     this.wetness = approach(this.wetness, this.rain, this.rain > this.wetness ? s / 10 : s / 45);
+    this.updateWind(s);
 
     // Tell the HUD every ten game minutes, and right away when the weather turns.
     const step = Math.floor(this.hour * 6);
@@ -117,6 +125,17 @@ export class WorldClock {
       this.events.emit('world:changed', { hour: this.hour, weather: this.weather });
       if (turned) this.announce();
     }
+  }
+
+  private updateWind(s: number): void {
+    const t = (this.windTime += s);
+    // From the right, over his yard into ours; now and then it drops away for a while.
+    const dir = Math.max(-1, Math.min(1, -0.8 + 0.4 * Math.sin(t / 19 + 2) + 0.45 * Math.sin(t / 61)));
+    const gust = 0.7 + 0.3 * Math.sin(t * 0.9) * Math.sin(t * 0.37 + 1);
+    // Calm-ish in sunshine, blowing hard in a storm.
+    const strength = 0.18 + 0.17 * this.cloud + 0.2 * this.rain + 0.35 * this.storm;
+    const target = strength * dir * gust;
+    this.wind = approach(this.wind, target, s / 2);
   }
 
   private announce(): void {
