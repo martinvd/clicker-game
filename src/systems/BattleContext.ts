@@ -4,6 +4,7 @@ import type { Dog } from '../entities/Dog';
 import type { Neighbor } from '../entities/Neighbor';
 import type { NeighborYard } from '../entities/NeighborYard';
 import type { ShedCat } from '../entities/ShedCat';
+import type { WorldClock } from './WorldClock';
 
 /** What entities may see and do in the battle. Keeps entities decoupled from the scene class. */
 export interface BattleContext {
@@ -16,6 +17,8 @@ export interface BattleContext {
   /** The cat from his shed, while it is out on the lawn. */
   readonly cat: ShedCat | null;
   readonly frenzyActive: boolean;
+  /** Time of day and weather. */
+  readonly world: WorldClock;
   /** True between an eviction and the next neighbor standing up. */
   readonly intermission: boolean;
   /** The door of the kennel closest to this lane, for dogs running home. */

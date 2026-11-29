@@ -1065,6 +1065,66 @@ class SoundEngine {
   }
 
   // =====================================================================
+  // Weather
+  // =====================================================================
+
+  private rainLevel = 0;
+
+  /** Rain on the lawn, roofs and kennels. Call every frame while it rains; `level` is 0..1. */
+  rain(level: number): void {
+    if (level < 0.03) return;
+    const gain = 0.08 + level * 0.3;
+    const fresh = !this.loops.has('rain');
+    this.sustain('rain', undefined, (dest, ctx) => {
+      // The hiss of the shower.
+      const n = this.loopNoise(ctx, 'white');
+      const hp = this.filter('highpass', 500, 0.6);
+      const lp = this.filter('lowpass', 6000, 0.5);
+      const ng = ctx.createGain();
+      ng.gain.value = 0.35;
+      n.connect(hp).connect(lp).connect(ng).connect(dest);
+      // Single drops pattering on leaves and kennel roofs.
+      const c = this.loopNoise(ctx, 'crackle', 1.3);
+      const cf = this.filter('bandpass', 2600, 0.7);
+      const cg = ctx.createGain();
+      cg.gain.value = 1.1;
+      c.connect(cf).connect(cg).connect(dest);
+      // The low roar of a real downpour.
+      const b = this.loopNoise(ctx, 'brown');
+      const bf = this.filter('lowpass', 320, 0.7);
+      const bg = ctx.createGain();
+      bg.gain.value = 0.5;
+      b.connect(bf).connect(bg).connect(dest);
+      return [n, c, b];
+    }, gain, 0.25);
+    const loop = this.loops.get('rain');
+    if (loop && this.ctx && !fresh && Math.abs(level - this.rainLevel) > 0.02) {
+      loop.out.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.5);
+      this.rainLevel = level;
+    } else if (fresh) {
+      this.rainLevel = level;
+    }
+  }
+
+  /** A thunderclap. `near` 0..1: close strikes crack hard, far ones only rumble. */
+  thunder(x: number, near: number): void {
+    const v = this.out(x, 5, 0.6 + 0.4 * near, 0.4, true);
+    if (!v) return;
+    const { o, t } = v;
+    if (near > 0.45) {
+      this.burst(o, t, { type: 'highpass', f: 1800, d: 0.15, g: 0.5 * near });
+      this.burst(o, t, { buf: 'crackle', f: 900, q: 0.6, d: 0.5, g: 1.2 * near });
+      this.thump(o, t, 38, 1.1, 0.7 * near, 2);
+    }
+    // The long rolling rumble, swelling a few times as it echoes off the houses.
+    this.burst(o, t + 0.03, { buf: 'brown', type: 'lowpass', f: 260 + 300 * near, f1: 70, q: 0.7, a: 0.12, hold: 0.3, d: 3, g: 1.7 });
+    for (let i = 0; i < 3; i++) {
+      const at = t + 0.5 + i * 0.6 + Math.random() * 0.35;
+      this.burst(o, at, { buf: 'brown', type: 'lowpass', f: 180 + Math.random() * 120, q: 0.8, a: 0.25, d: 1.1, g: 1.1 * (1 - i * 0.25) });
+    }
+  }
+
+  // =====================================================================
   // Barbecue, food, first aid
   // =====================================================================
 

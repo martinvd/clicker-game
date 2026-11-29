@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GAME_WIDTH, LAWN, PANEL_TOP } from '../config/layout';
 import { ellipse, linear, makeTexture, outlined, poly, radial, seeded, shade } from './canvas';
 import { drawBone } from './fxArt';
+import { ATTIC_WINDOW } from './skyArt';
 
 export const SCENERY = {
   sky: 'scenery-sky',
@@ -194,6 +195,16 @@ function drawNeighborHouse(c: CanvasRenderingContext2D) {
   c.fillStyle = '#120a0e';
   poly(c, [[280, 90], [300, 92], [296, 104], [276, 102]]);
   c.fill();
+  // Round attic window; its lamp goes on in the evening (see SKY.lampAttic).
+  outlined(c, [() => ellipse(c, ATTIC_WINDOW.x, ATTIC_WINDOW.y, ATTIC_WINDOW.r, ATTIC_WINDOW.r)], '#1a1420', OUTLINE, 3);
+  c.strokeStyle = OUTLINE;
+  c.lineWidth = 3;
+  c.beginPath();
+  c.moveTo(ATTIC_WINDOW.x - ATTIC_WINDOW.r, ATTIC_WINDOW.y);
+  c.lineTo(ATTIC_WINDOW.x + ATTIC_WINDOW.r, ATTIC_WINDOW.y);
+  c.moveTo(ATTIC_WINDOW.x, ATTIC_WINDOW.y - ATTIC_WINDOW.r);
+  c.lineTo(ATTIC_WINDOW.x, ATTIC_WINDOW.y + ATTIC_WINDOW.r);
+  c.stroke();
   // Chimney.
   outlined(c, [() => poly(c, [[300, 40], [330, 40], [330, 90], [300, 74]])], '#6b3a32', OUTLINE, 2);
   // Windows: one lit by a sickly TV glow, one boarded up.

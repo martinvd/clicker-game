@@ -4,6 +4,7 @@ import { createIconTextures } from '../art/iconArt';
 import { createProjectileTextures } from '../art/neighborArt';
 import { createYardTextures } from '../art/yardArt';
 import { createSceneryTextures } from '../art/sceneryArt';
+import { createSkyTextures } from '../art/skyArt';
 import { GameState } from '../core/GameState';
 import { DEBUG, exposeForDev } from '../debug';
 
@@ -31,6 +32,7 @@ export class BootScene extends Phaser.Scene {
 
     createFxTextures(this);
     createSceneryTextures(this);
+    createSkyTextures(this);
     createProjectileTextures(this);
     createYardTextures(this);
     createIconTextures(this);

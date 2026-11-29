@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/GameState';
 import { Banner } from '../ui/Banner';
+import { ClockBadge } from '../ui/ClockBadge';
 import { GameMenu } from '../ui/GameMenu';
 import { Hud } from '../ui/Hud';
+import { HUD_HEIGHT } from '../config/layout';
 import { UpgradePanel } from '../ui/UpgradePanel';
 
 /**
@@ -21,6 +23,7 @@ export class UIScene extends Phaser.Scene {
     const state = this.registry.get('state') as GameState;
     this.hud = new Hud(this, state);
     this.panel = new UpgradePanel(this, state);
+    new ClockBadge(this, state, 14, HUD_HEIGHT + 24);
     const banner = new Banner(this, 230);
     state.events.on('banner', ({ title, subtitle, color }) => banner.show(title, subtitle, color));
     new GameMenu(this, 1210, 39, () => {
