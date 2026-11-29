@@ -7,12 +7,41 @@ import type { DogBreed } from '../config/breeds';
 import { LAWN, MELEE_LINE_X } from '../config/layout';
 import type { BattleContext } from '../systems/BattleContext';
 import type { ShedCat } from './ShedCat';
-import { approach, moveToward, Spring, wobble } from '../fx/motion';
+import { approach, hump, moveToward, Spring, wobble } from '../fx/motion';
+import { type IdleKind, type Personality, rollIdle, rollName, rollPersonality } from '../config/personalities';
+import { BODY_FONT } from '../ui/theme';
 
 type DogState = 'spawning' | 'running' | 'attacking' | 'cheering' | 'dying';
 
 const BITE_MS = 240;
 const HP_BAR_W = 46;
+/** At most this many name tags on screen at once, so a big pack doesn't turn into a wall of text. */
+const MAX_TAGS = 4;
+const PLAY_BOW_MS = 650;
+const IDLE_MS: Record<IdleKind, [number, number]> = {
+  scratch: [1200, 2000],
+  sniff: [1800, 3200],
+  play: [2600, 4000],
+  nap: [3000, 6000],
+  shake: [650, 650],
+};
+
+/** Something to do while there is nothing to bite. */
+interface IdleAct {
+  kind: IdleKind;
+  ms: number;
+  total: number;
+  t: number;
+  /** The other dog in a game of tag, and the spot they run circles around. */
+  partner: Dog | null;
+  cx: number;
+  cy: number;
+  angle: number;
+  /** Where a sniffing dog is ambling to. */
+  tx: number;
+  ty: number;
+  emoteMs: number;
+}
 
 /**
  * A dog is a rig of part images inside a container. All motion (run cycle, bites, wagging,
@@ -20,6 +49,8 @@ const HP_BAR_W = 46;
  */
 export class Dog extends Phaser.GameObjects.Container {
   readonly breed: DogBreed;
+  readonly dogName: string;
+  readonly personality: Personality;
   hp: number;
   maxHp: number;
   private mode: DogState = 'spawning';
@@ -38,7 +69,7 @@ export class Dog extends Phaser.GameObjects.Container {
   private dizzyStars: Phaser.GameObjects.Image[] | null = null;
   private stunMs = 0;
   /** Lured away from the fight: run to a spot, then munch (a sausage) or shake (a stolen first-aid kit). */
-  private lure: { x: number; y: number; munchMs: number; carried: Phaser.GameObjects.Image | null; home: boolean; inside: boolean } | null = null;
+  private lure: { x: number; y: number; munchMs: number; carried: Phaser.GameObjects.Image | null; home: boolean; inside: boolean; barkAtX: number | null } | null = null;
 
   /** Piling onto the cat from his shed instead of fighting him. */
   private chasing = false;
@@ -81,10 +112,37 @@ export class Dog extends Phaser.GameObjects.Container {
   private landSpeed = 0;
   private dustOnLanding = false;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, breed: DogBreed, hpMod: number) {
+  // ---- character: idle antics, name tag ----
+  private idle: IdleAct | null = null;
+  /** Pause before the next idle antic. */
+  private idleGapMs = 300 + Math.random() * 900;
+  /** True on frames where this dog had nothing to do, so another dog may invite it to play. */
+  private idleOk = false;
+  private idleMoving = false;
+  /** Time spent at the line with nobody in reach. */
+  private waitMs = 0;
+  /** Happy hopping left after a win. */
+  private cheerMs = 0;
+  /** A snuffelaar stopping for a quick sniff on the way to the fight. */
+  private sniffMs = 0;
+  /** An angsthaas trembling after a fright. */
+  private trembleMs = 0;
+  private frightCry = false;
+  private wSit = 0;
+  private wSniff = 0;
+  private wNap = 0;
+  private wBow = 0;
+  private tag: Phaser.GameObjects.Text | null = null;
+  private tagMs = 0;
+  private tagWanted = 1800;
+  private readonly tagY: number;
+
+  constructor(scene: Phaser.Scene, x: number, y: number, breed: DogBreed, hpMod: number, takenNames: Iterable<string> = []) {
     super(scene, x, y);
     this.breed = breed;
-    this.maxHp = breed.hp * hpMod;
+    this.personality = rollPersonality();
+    this.dogName = rollName(new Set(takenNames));
+    this.maxHp = breed.hp * hpMod * this.personality.hp;
     this.hp = this.maxHp;
     this.lastHpMod = hpMod;
     this.laneY = Phaser.Math.Between(LAWN.top + 26, LAWN.bottom - 4);
@@ -114,6 +172,7 @@ export class Dog extends Phaser.GameObjects.Container {
 
     this.rig = scene.add.container(0, 0, [this.aura, ...this.parts]);
     const barY = this.bodyY - bh * 0.5 - 52;
+    this.tagY = barY - 15;
     this.hpBack = scene.add.rectangle(-HP_BAR_W / 2, barY, HP_BAR_W, 7, 0x1a0a10, 0.85).setOrigin(0, 0.5).setStrokeStyle(1.5, 0x000000, 0.9);
     this.hpTrail = scene.add.rectangle(-HP_BAR_W / 2 + 1, barY, HP_BAR_W - 2, 4, 0xffffff, 0.9).setOrigin(0, 0.5);
     this.hpFill = scene.add.rectangle(-HP_BAR_W / 2 + 1, barY, HP_BAR_W - 2, 4, 0x3ddc84).setOrigin(0, 0.5);
@@ -162,6 +221,9 @@ export class Dog extends Phaser.GameObjects.Container {
   /** `lift` scales how high a knockback launches the dog. */
   takeDamage(amount: number, ctx: BattleContext, knockback = 0, lift = 1): void {
     if (!this.alive || this.isHidden) return;
+    this.endIdle();
+    knockback *= this.personality.knockback;
+    if (this.personality.id === 'angsthaas') this.fright();
     this.hp -= amount;
     this.flashMs = 90;
     this.recoil.kick(-7 - Math.min(8, knockback / 80));
@@ -183,6 +245,8 @@ export class Dog extends Phaser.GameObjects.Container {
   /** Dazed by the neighbor's roar: no running or biting for a moment. */
   stun(ms: number): void {
     if (!this.alive || this.isHidden) return;
+    this.endIdle();
+    if (this.personality.id === 'angsthaas') this.fright();
     this.stunMs = Math.max(this.stunMs, ms);
     this.biteT = -1;
     if (!this.dizzyStars) {
@@ -204,7 +268,8 @@ export class Dog extends Phaser.GameObjects.Container {
       return;
     }
     this.dropCarried();
-    this.lure = { x, y, munchMs, carried, home: false, inside: false };
+    this.endIdle();
+    this.lure = { x, y, munchMs, carried, home: false, inside: false, barkAtX: null };
     this.biteT = -1;
     if (carried) {
       carried.setPosition(this.bodyW * 0.36 + 30, this.bodyY - 4).setRotation(0).setScale(carried.scaleX / this.scaleX);
@@ -219,6 +284,17 @@ export class Dog extends Phaser.GameObjects.Container {
   runHome(doorX: number, doorY: number, carried: Phaser.GameObjects.Image): void {
     this.lureTo(doorX, doorY, 700, carried);
     if (this.lure) this.lure.home = true;
+  }
+
+  /** Distracted by someone on the street: run to the fence at (x, y) and bark at `atX` for `ms`. */
+  barkAt(x: number, y: number, ms: number, atX: number): void {
+    this.lureTo(x, y, ms);
+    if (this.lure) this.lure.barkAtX = atX;
+  }
+
+  /** Free to be distracted: out on the lawn and not already busy with something else. */
+  get distractible(): boolean {
+    return this.alive && this.mode !== 'spawning' && !this.lure && !this.chasing && this.stunMs <= 0;
   }
 
   /** Called off a lure that has lost its point (the pizza box it was sent to is empty). */
@@ -284,6 +360,18 @@ export class Dog extends Phaser.GameObjects.Container {
         ctx.fx.dust(this.x, this.y, 8);
         this.endLure(ctx);
       }
+    } else if (lure.barkAtX !== null) {
+      // At the fence: hop up and down and bark at whoever is out there.
+      this.mode = 'cheering';
+      this.biteT = -1;
+      this.phase += dt * 10;
+      this.facing = lure.barkAtX < this.x ? -1 : 1;
+      lure.munchMs -= dtMs;
+      if (Math.random() < dt * 0.9) {
+        sfx.bark(this.x, this.breed.tier);
+        if (Math.random() < 0.5) ctx.fx.floatText(this.x, this.y - 80 * this.scaleY, 'WAF!', '#ffffff', 18);
+      }
+      if (lure.munchMs <= 0) this.endLure(ctx);
     } else {
       // Arrived: munch away.
       this.mode = 'attacking';
@@ -310,6 +398,8 @@ export class Dog extends Phaser.GameObjects.Container {
   /** Blasted by the hose: a little damage and a slide backwards along the ground. */
   soak(amount: number, pushSpeed: number, ctx: BattleContext): void {
     if (!this.alive || this.isHidden) return;
+    this.endIdle();
+    pushSpeed *= this.personality.knockback;
     if (amount > 0) {
       this.hp -= amount;
       if (this.flashMs <= 0) this.flashMs = 40;
@@ -337,6 +427,19 @@ export class Dog extends Phaser.GameObjects.Container {
       this.lastHpMod = mods.hp;
     }
 
+    this.idleOk = false;
+    this.idleMoving = false;
+    if (this.tagWanted > 0 && this.alive) {
+      this.showTag(ctx, this.tagWanted);
+      this.tagWanted = 0;
+    }
+    this.updateTag(dtMs);
+    if (this.trembleMs > 0) this.trembleMs -= dtMs;
+    if (this.frightCry) {
+      this.frightCry = false;
+      if (this.alive) ctx.fx.emote(this.x + 20, this.y - 80 * this.scaleY, Math.random() < 0.5 ? '!!' : 'jiepie!', '#bfe6ff');
+    }
+
     this.updateHop(dt);
     if (this.dustOnLanding) {
       this.dustOnLanding = false;
@@ -350,6 +453,7 @@ export class Dog extends Phaser.GameObjects.Container {
     }
 
     if (this.stunMs > 0 && this.alive) {
+      this.endIdle();
       this.stunMs -= dtMs;
       this.updateDizzy();
       this.animate(dt, false);
@@ -358,6 +462,7 @@ export class Dog extends Phaser.GameObjects.Container {
       return;
     }
 
+    if (this.alive && this.lure) this.endIdle();
     if (this.alive && this.updateLure(dtMs, ctx)) {
       this.animate(dt, frenzy);
       this.updateHealthBar(dt);
@@ -367,6 +472,8 @@ export class Dog extends Phaser.GameObjects.Container {
 
     const cat = ctx.cat;
     if (this.alive && this.mode !== 'spawning' && cat?.catchable) {
+      this.endIdle();
+      this.sniffMs = 0;
       this.updateChase(dtMs, ctx, cat, frenzy);
       this.animate(dt, frenzy);
       this.updateHealthBar(dt);
@@ -380,49 +487,290 @@ export class Dog extends Phaser.GameObjects.Container {
       this.mode = 'running';
     }
 
+    const pers = this.personality;
+    let idled = false;
     switch (this.mode) {
       case 'spawning':
         break;
       case 'running': {
         if (ctx.intermission) {
-          this.mode = 'cheering';
-          this.biteT = -1;
+          this.startCheering();
           break;
         }
-        const speed = this.breed.speed * speedMul;
+        // A snuffelaar can't pass a good smell, even on the way to a fight.
+        if (this.sniffMs > 0) {
+          this.sniffMs -= dtMs;
+          this.y += (this.laneY - this.y) * Math.min(1, dt * 2.2);
+          break;
+        }
+        if (pers.sniffOnTheWay > 0 && !frenzy && this.x < this.stopX - 220 && this.hop.y === 0 && this.hop.vx === 0 && Math.random() < dt * pers.sniffOnTheWay) {
+          this.sniffMs = 450 + Math.random() * 350;
+          ctx.fx.emote(this.x + 30, this.y - 70 * this.scaleY, 'snuf');
+          break;
+        }
+        const speed = this.breed.speed * speedMul * pers.speed;
         this.x += speed * dt;
         this.y += (this.laneY - this.y) * Math.min(1, dt * 2.2);
         this.phase += dt * (speed / 9);
         if (this.x >= this.stopX && this.hop.y === 0 && this.hop.vx === 0) {
           this.x = Math.min(this.x, this.stopX + 6);
           this.mode = 'attacking';
+          // A bulldozer doesn't stop at the line, it plows into it.
+          if (pers.id === 'bulldozer') {
+            this.squash.kick(-4);
+            ctx.fx.dust(this.x + 20, this.y, 3);
+          }
         }
         this.trailTimer -= dtMs;
-        if (this.trailTimer <= 0 && this.breed.trail !== 'none') {
-          this.trailTimer = this.breed.trail === 'embers' ? 40 : 160;
+        if (this.trailTimer <= 0 && (this.breed.trail !== 'none' || pers.id === 'bulldozer')) {
+          this.trailTimer = this.breed.trail === 'embers' ? 40 : pers.id === 'bulldozer' ? 110 : 160;
           if (this.breed.trail === 'embers') ctx.fx.embers(this.x - this.bodyW * 0.4 * this.scaleX, this.y - 20, 1);
           else ctx.fx.dust(this.x - 10, this.y, 1);
         }
         break;
       }
-      case 'attacking':
+      case 'attacking': {
         if (ctx.intermission) {
-          this.mode = 'cheering';
-          this.biteT = -1;
+          this.startCheering();
           break;
         }
-        this.updateAttack(dtMs, ctx, frenzy);
+        // Nobody in reach for a while (he went to his shed): find something else to do.
+        const waiting = this.biteT < 0 && !frenzy && !ctx.neighbor?.inBiteReach;
+        this.waitMs = waiting ? this.waitMs + dtMs : 0;
+        if (this.waitMs > 1000) {
+          this.updateIdle(dtMs, ctx, false);
+          idled = true;
+        } else this.updateAttack(dtMs, ctx, frenzy);
         break;
+      }
       case 'cheering':
-        this.phase += dt * 10;
-        if (!ctx.intermission) this.mode = this.x >= this.stopX ? 'attacking' : 'running';
-        else if (Math.random() < dt * 0.6) ctx.fx.hearts1(this.x, this.y - 70 * this.scaleY);
+        if (!ctx.intermission) {
+          this.endIdle();
+          this.cheerMs = 0;
+          this.facing = 1;
+          this.mode = this.x >= this.stopX ? 'attacking' : 'running';
+          break;
+        }
+        if (this.cheerMs > 0) {
+          this.cheerMs -= dtMs;
+          this.phase += dt * 10;
+          if (Math.random() < dt * 0.6) ctx.fx.hearts1(this.x, this.y - 70 * this.scaleY);
+        } else {
+          this.updateIdle(dtMs, ctx, true);
+          idled = true;
+        }
         break;
+    }
+    if (!idled && this.idle) {
+      this.endIdle();
+      // Wandered off while waiting: back to the line.
+      if (this.mode === 'attacking' && this.x < this.stopX - 4) this.mode = 'running';
     }
 
     this.animate(dt, frenzy);
     this.updateHealthBar(dt);
     this.setDepth(this.y);
+  }
+
+  private startCheering(): void {
+    this.mode = 'cheering';
+    this.biteT = -1;
+    this.sniffMs = 0;
+    this.cheerMs = 600 + Math.random() * 600 * (this.personality.id === 'speelvogel' ? 2 : 1);
+    this.idleGapMs = Math.random() * 600;
+  }
+
+  /** Free to be asked to play right now. */
+  get canPlay(): boolean {
+    return this.idleOk && this.idle === null && this.alive;
+  }
+
+  /**
+   * Nothing to bite: dog things. Scratching, sniffing around, a nap, a wet-dog shake, or a game of
+   * tag with a pal. `roam` (between neighbors) allows wandering further and playing.
+   */
+  private updateIdle(dtMs: number, ctx: BattleContext, roam: boolean): void {
+    const dt = dtMs / 1000;
+    this.idleOk = true;
+    if (!this.idle) {
+      this.idleGapMs -= dtMs;
+      if (this.idleGapMs <= 0) this.startIdle(ctx, roam);
+      return;
+    }
+    const it = this.idle;
+    it.ms -= dtMs;
+    it.t += dtMs;
+    it.emoteMs -= dtMs;
+    const headX = this.x + 34 * this.facing;
+    const headY = this.y - 74 * this.scaleY;
+    switch (it.kind) {
+      case 'sniff': {
+        const dx = it.tx - this.x;
+        const dy = it.ty - this.y;
+        if (Math.abs(dx) > 4) {
+          const step = Math.min(Math.abs(dx), 38 * dt);
+          this.x += Math.sign(dx) * step;
+          this.y += dy * Math.min(1, dt * 2);
+          this.facing = dx < 0 ? -1 : 1;
+          this.phase += dt * 5;
+          this.idleMoving = true;
+        } else if (Math.random() < dt * 0.8) this.pickSniffSpot(it, roam);
+        if (it.emoteMs <= 0) {
+          it.emoteMs = 900 + Math.random() * 900;
+          ctx.fx.emote(headX, headY, Math.random() < 0.5 ? 'snuf' : 'snuf snuf');
+        }
+        break;
+      }
+      case 'scratch':
+        if (it.emoteMs <= 0) {
+          it.emoteMs = 99999;
+          ctx.fx.emote(headX, headY, 'krab krab');
+        }
+        break;
+      case 'nap':
+        if (it.emoteMs <= 0) {
+          it.emoteMs = 1100 + Math.random() * 500;
+          if (it.t > 900) ctx.fx.emote(this.x + 10, headY + 10, Math.random() < 0.5 ? 'z' : 'zzz', '#cfe0ff');
+        }
+        break;
+      case 'shake':
+        if (it.emoteMs <= 0) {
+          it.emoteMs = 99999;
+          ctx.fx.dust(this.x, this.y - 20, 3);
+          ctx.fx.emote(headX, headY, 'brrr');
+        }
+        break;
+      case 'play': {
+        const partner = it.partner;
+        if (!partner || !partner.alive || partner.idle?.partner !== this) {
+          this.endIdle();
+          return;
+        }
+        if (it.t < PLAY_BOW_MS) {
+          // Play bow, facing each other.
+          this.facing = partner.x < this.x ? -1 : 1;
+          break;
+        }
+        // Tag: chase each other round in circles.
+        it.angle += dt * 3.4;
+        const tx = it.cx + Math.cos(it.angle) * 58;
+        const ty = it.cy + Math.sin(it.angle) * 16;
+        const dx = tx - this.x;
+        const dy = ty - this.y;
+        const len = Math.hypot(dx, dy);
+        const step = Math.min(len, 280 * dt);
+        if (len > 0.5) {
+          this.x += (dx / len) * step;
+          this.y += (dy / len) * step;
+        }
+        this.facing = -Math.sin(it.angle) < 0 ? -1 : 1;
+        this.phase += dt * 20;
+        this.idleMoving = true;
+        if (it.emoteMs <= 0) {
+          it.emoteMs = 700 + Math.random() * 900;
+          ctx.fx.hearts1(this.x, this.y - 70 * this.scaleY);
+          if (Math.random() < 0.15) sfx.bark(this.x, this.breed.tier);
+        }
+        break;
+      }
+    }
+    if (it.ms <= 0) this.endIdle();
+  }
+
+  private startIdle(ctx: BattleContext, roam: boolean): void {
+    // Now and then, between neighbors, just another happy hop.
+    if (roam && Math.random() < 0.15) {
+      this.cheerMs = 600 + Math.random() * 600;
+      this.idleGapMs = 400 + Math.random() * 600;
+      return;
+    }
+    let partner: Dog | null = null;
+    if (roam) {
+      let best = 230;
+      for (const d of ctx.dogs) {
+        if (d === this || !d.canPlay) continue;
+        const dist = Math.abs(d.x - this.x) + Math.abs(d.y - this.y) * 2;
+        if (dist < best) {
+          best = dist;
+          partner = d;
+        }
+      }
+    }
+    const kind = rollIdle(this.personality, partner !== null);
+    const [lo, hi] = IDLE_MS[kind];
+    const total = lo + Math.random() * (hi - lo);
+    const act: IdleAct = { kind, ms: total, total, t: 0, partner: null, cx: this.x, cy: this.y, angle: 0, tx: this.x, ty: this.y, emoteMs: 300 + Math.random() * 500 };
+    this.idle = act;
+    if (kind === 'sniff') this.pickSniffSpot(act, roam);
+    if (kind === 'play' && partner) {
+      const maxX = Math.min(this.stopX, partner.stopX) - 60;
+      const cx = Phaser.Math.Clamp((this.x + partner.x) / 2, 240, maxX);
+      const cy = Phaser.Math.Clamp((this.y + partner.y) / 2, LAWN.top + 30, LAWN.bottom - 18);
+      act.partner = partner;
+      act.cx = cx;
+      act.cy = cy;
+      act.angle = Math.atan2((this.y - cy) / 16, (this.x - cx) / 58);
+      partner.idle = { ...act, partner: this, angle: act.angle + Math.PI, emoteMs: 500 + Math.random() * 500 };
+      partner.showTag(ctx, 1600);
+    }
+    if (Math.random() < 0.45) this.showTag(ctx, 1600);
+  }
+
+  private pickSniffSpot(it: IdleAct, roam: boolean): void {
+    const range = roam ? 90 : 40;
+    // At the line, only amble backwards, so getting back is a short trot forward.
+    const maxX = roam ? this.stopX : this.stopX - 4;
+    it.tx = Phaser.Math.Clamp(this.x + Phaser.Math.Between(-range, roam ? range : 0), 220, maxX);
+    it.ty = Phaser.Math.Clamp(this.y + Phaser.Math.Between(-18, 18), LAWN.top + 20, LAWN.bottom - 4);
+  }
+
+  private endIdle(): void {
+    const it = this.idle;
+    if (!it) return;
+    this.idle = null;
+    this.idleGapMs = 500 + Math.random() * 1700;
+    if (it.partner?.idle?.partner === this) it.partner.endIdle();
+    if (this.mode === 'attacking') this.facing = 1;
+  }
+
+  /** An angsthaas jumps out of its skin: trembling, and a little cry. */
+  private fright(): void {
+    if (this.trembleMs <= 0 && Math.random() < 0.5) this.frightCry = true;
+    this.trembleMs = 1100;
+  }
+
+  private showTag(ctx: BattleContext, ms: number): void {
+    if (this.tagMs <= 0) {
+      let shown = 0;
+      for (const d of ctx.dogs) if (d.tagMs > 0) shown++;
+      if (shown >= MAX_TAGS) return;
+    }
+    if (!this.tag) {
+      this.tag = this.scene.add
+        .text(0, this.tagY, `${this.dogName} · ${this.personality.label}`, {
+          fontFamily: BODY_FONT,
+          fontStyle: 'bold',
+          fontSize: '15px',
+          color: '#fff7ea',
+          stroke: '#1a0a14',
+          strokeThickness: 4,
+        })
+        .setOrigin(0.5, 1)
+        .setAlpha(0);
+      this.add(this.tag);
+    }
+    this.tagMs = Math.max(this.tagMs, ms);
+    this.tag.setVisible(true);
+  }
+
+  private updateTag(dtMs: number): void {
+    if (this.tagMs <= 0 || !this.tag) return;
+    this.tagMs -= dtMs;
+    const tag = this.tag;
+    tag.alpha = Math.min(1, tag.alpha + dtMs / 180, this.tagMs / 300);
+    tag.setScale(1 / this.scaleX, 1 / this.scaleY);
+    tag.y = this.tagY;
+    if (this.tagMs <= 0) tag.setVisible(false).setAlpha(0);
   }
 
   private updateHop(dt: number): void {
@@ -542,9 +890,12 @@ export class Dog extends Phaser.GameObjects.Container {
   private animate(dt: number, frenzy: boolean): void {
     if (this.stunMs <= 0 && this.dizzyStars?.[0].visible) for (const s of this.dizzyStars) s.setVisible(false);
     const stunned = this.stunMs > 0;
-    const running = this.mode === 'running' && !stunned;
-    const cheering = this.mode === 'cheering' && !stunned;
-    const fighting = this.mode === 'attacking' && !stunned;
+    const kind = stunned ? null : (this.idle?.kind ?? null);
+    const running = ((this.mode === 'running' && this.sniffMs <= 0) || this.idleMoving) && !stunned;
+    // Hopping after a win, or at the fence barking at someone on the street.
+    const cheering = this.mode === 'cheering' && !stunned && !this.idle && (this.cheerMs > 0 || this.lure !== null);
+    const fighting = this.mode === 'attacking' && !stunned && !this.idle;
+    const pers = this.personality;
     const now = this.scene.time.now / 1000;
     const airborne = this.hop.y < 0 || this.hop.vy !== 0;
 
@@ -553,7 +904,12 @@ export class Dog extends Phaser.GameObjects.Container {
     this.wCheer = approach(this.wCheer, cheering ? 1 : 0, 8, dt);
     this.wStun = approach(this.wStun, stunned ? 1 : 0, 10, dt);
     this.wFight = approach(this.wFight, fighting ? 1 : 0, 8, dt);
-    const wRun = this.wRun;
+    this.wSit = approach(this.wSit, kind === 'scratch' ? 1 : 0, 7, dt);
+    this.wSniff = approach(this.wSniff, kind === 'sniff' || (this.sniffMs > 0 && !stunned) ? 1 : 0, 7, dt);
+    this.wNap = approach(this.wNap, kind === 'nap' ? 1 : 0, 3.5, dt);
+    this.wBow = approach(this.wBow, kind === 'play' && (this.idle?.t ?? 0) < PLAY_BOW_MS ? 1 : 0, 10, dt);
+    // A sniffing amble is a slow walk, not a gallop.
+    const wRun = this.wRun * (1 - 0.6 * this.wSniff);
 
     // ---- gallop: front and back pairs out of step, skewed so the push is quicker than the reach ----
     const p = this.phase;
@@ -626,7 +982,7 @@ export class Dog extends Phaser.GameObjects.Container {
       if (c < 0.22) hs = -Math.sin((c / 0.22) * Math.PI) * 0.16; // crouch on the ground
       else {
         const k = (c - 0.22) / 0.78;
-        hy = -4 * k * (1 - k) * 30; // a real arc
+        hy = -4 * k * (1 - k) * (pers.id === 'speelvogel' ? 40 : 30); // a real arc
         hs = Math.abs(1 - 2 * k) * 0.1; // stretched while fast, round at the top
       }
       rigY += hy * w;
@@ -650,6 +1006,78 @@ export class Dog extends Phaser.GameObjects.Container {
       sx += 0.03 * w;
       legNF += Math.sin(now * 5) * 0.15 * w;
       legNB -= Math.sin(now * 5) * 0.15 * w;
+    }
+
+    // ---- character while running: a bulldozer charges head down, an angsthaas runs with its head up ----
+    if (wRun > 0.001) {
+      if (pers.id === 'bulldozer') {
+        tilt += 0.06 * wRun;
+        headRot += 0.14 * wRun;
+      } else if (pers.id === 'angsthaas') headRot -= 0.1 * wRun;
+    }
+
+    // ---- idle antics ----
+    if (this.wSit > 0.001) {
+      // Sit down, a back leg up to the ear, scratching away.
+      const w = this.wSit;
+      const scr = Math.sin(now * 38);
+      tilt -= 0.42 * w;
+      rigY += 5 * w;
+      headRot += (0.5 + scr * 0.05) * w;
+      legNF += 0.42 * w;
+      legFF += 0.42 * w;
+      legFB -= 0.9 * w;
+      legNB = legNB * (1 - w) + (-2.3 + scr * 0.3) * w;
+      rigX += scr * 0.7 * w;
+    }
+    if (this.wSniff > 0.001) {
+      // Nose to the grass, twitching.
+      const w = this.wSniff;
+      tilt += 0.14 * w;
+      headRot += (0.75 + Math.sin(now * 24) * 0.06) * w;
+    }
+    if (this.wNap > 0.001) {
+      // Flop down for a nap: a big yawn first, then slow breathing.
+      const w = this.wNap;
+      const t = this.idle?.t ?? 9999;
+      const yawn = this.idle?.kind === 'nap' ? hump(t / 900) : 0;
+      rigY += 20 * w;
+      tilt -= 0.03 * w;
+      headRot += (0.16 - yawn * 0.55 + Math.sin(now * 1.6) * 0.03) * w;
+      sy += Math.sin(now * 1.6) * 0.025 * w;
+      legNF = legNF * (1 - w) - 1.35 * w;
+      legFF = legFF * (1 - w) - 1.2 * w;
+      legNB = legNB * (1 - w) - 1.3 * w;
+      legFB = legFB * (1 - w) - 1.2 * w;
+      mouthOpen = mouthOpen || yawn > 0.35;
+    }
+    if (this.wBow > 0.001) {
+      // Play bow: chest down, bum up, tail going.
+      const w = this.wBow;
+      tilt += (0.26 + Math.sin(now * 9) * 0.03) * w;
+      headRot -= 0.42 * w;
+      legNF -= 0.85 * w;
+      legFF -= 0.75 * w;
+      legNB += 0.26 * w;
+      legFB += 0.26 * w;
+      mouthOpen = mouthOpen || Math.sin(now * 6) > 0;
+    }
+    if (kind === 'play' && this.wBow < 0.5) mouthOpen = mouthOpen || Math.sin(now * 5 + this.phase) > 0.2;
+    if (kind === 'shake' && this.idle) {
+      // Wet-dog shake: a fast twist from head to tail.
+      const k = hump(this.idle.t / this.idle.total);
+      const sh = Math.sin(now * 46);
+      tilt += sh * 0.08 * k;
+      headRot -= sh * 0.3 * k;
+      sx += Math.abs(sh) * 0.06 * k;
+      rigX += sh * 2 * k;
+    }
+    if (this.trembleMs > 0) {
+      // Shaking like a leaf.
+      const k = Math.min(1, this.trembleMs / 400);
+      rigX += Math.sin(now * 70) * 1.3 * k;
+      sy -= 0.04 * k;
+      headRot += 0.08 * k;
     }
 
     // ---- knocked into the air: nose up on the way up, nose down coming in, backflip for big hits ----
@@ -705,9 +1133,12 @@ export class Dog extends Phaser.GameObjects.Container {
     const vy = dt > 0 ? (y - this.lastRigY) / dt : 0;
     this.lastRigY = y;
     this.tailLag = approach(this.tailLag, Phaser.Math.Clamp(vy * 0.0022, -0.5, 0.5), 10, dt);
-    const wagSpeed = 10 + 8 * wRun + 16 * this.wCheer;
-    const wagSize = (this.breed.tier < 2 ? 0.5 : 0.25) * (1 - 0.5 * wRun) * (1 - 0.7 * this.wStun);
-    this.tail.rotation = Math.sin(now * wagSpeed + this.phase) * wagSize - 0.1 + 0.3 * wRun - 0.35 * this.wStun + this.tailLag;
+    const happy = Math.max(this.wCheer, this.wBow, kind === 'play' ? 1 : 0);
+    const wagSpeed = (10 + 8 * wRun + 16 * happy) * (1 - 0.7 * this.wNap);
+    const scared = this.trembleMs > 0 ? 1 : 0;
+    const wagSize = (this.breed.tier < 2 ? 0.5 : 0.25) * pers.wag * (1 - 0.5 * wRun) * (1 - 0.7 * this.wStun) * (1 - 0.6 * this.wNap) * (1 - 0.8 * scared);
+    this.tail.rotation =
+      Math.sin(now * wagSpeed + this.phase) * wagSize - 0.1 + 0.3 * wRun - 0.35 * this.wStun + this.tailLag + 0.25 * this.wSniff - 0.5 * scared - 0.2 * this.wNap;
 
     // Shadow shrinks while airborne.
     const lift = Math.min(1, -this.hop.y / 120);
@@ -756,6 +1187,9 @@ export class Dog extends Phaser.GameObjects.Container {
     this.hpBack.setVisible(false);
     this.hpFill.setVisible(false);
     this.hpTrail.setVisible(false);
+    this.endIdle();
+    this.tagMs = 0;
+    this.tag?.setVisible(false);
     this.dizzyStars?.forEach((st) => st.setVisible(false));
     this.head.setTexture(dogKey(this.breed.tier, 'headBite'));
     // A yelp-hop up, keel over onto its back, a bounce, legs twitching in the air, then fade out.

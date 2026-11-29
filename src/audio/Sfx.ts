@@ -1197,6 +1197,26 @@ class SoundEngine {
     this.knock(v.o, v.t + 0.32, 420, 0.5, 6);
   }
 
+  /** A bicycle bell: two bright dings. */
+  bikeBell(x: number): void {
+    if (!this.gate('bell', 600)) return;
+    const v = this.out(x, 0.9, 0.3, 0.2);
+    if (!v) return;
+    for (const dt of [0, 0.17]) {
+      this.tone(v.o, v.t + dt, { f: 2350, d: 0.4, g: 0.35, type: 'sine' });
+      this.tone(v.o, v.t + dt, { f: 3710, d: 0.25, g: 0.14, type: 'sine' });
+      this.tone(v.o, v.t + dt, { f: 5120, d: 0.12, g: 0.06, type: 'sine' });
+    }
+  }
+
+  /** Neighbors on the street applauding. */
+  applause(x: number): void {
+    if (!this.gate('applause', 1500)) return;
+    const v = this.out(x, 1.6, 0.35, 0.25);
+    if (!v) return;
+    this.grains(v.o, v.t, 1.4, 26, 1400, 4200, 0.45, 2);
+  }
+
   /** A pizza box dropped on the lawn. */
   boxDrop(x: number): void {
     const v = this.out(x, 0.3, 0.6, 0.1);
