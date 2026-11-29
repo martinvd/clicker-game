@@ -9,6 +9,7 @@ import { neighborLook, neighborStats, type NeighborLook, type NeighborStats } fr
 import type { BattleContext } from '../systems/BattleContext';
 import type { Dog } from './Dog';
 import { PizzaDelivery } from './PizzaDelivery';
+import { moveToward, PoseBlender, Spring, wobble } from '../fx/motion';
 
 type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'grilling' | 'pizza' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
 
@@ -143,6 +144,15 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private readonly stream: Phaser.GameObjects.Graphics;
   private readonly hoseTube: Phaser.GameObjects.Graphics;
 
+  /** Eases every switch from one action to the next instead of snapping into the new pose. */
+  private readonly blender: PoseBlender;
+  /** Head snaps back and the body rocks a little when he is bitten. */
+  private readonly flinch = new Spring(200, 11);
+  /** Facing as shown: turns through a quick squeeze instead of flipping on one frame. */
+  private turnShown = 1;
+  /** How far into a walk he is, so the stride starts and stops softly. */
+  private walkW = 0;
+
   constructor(scene: Phaser.Scene, x: number, y: number, level: number) {
     super(scene, x, y);
     this.stats = neighborStats(level);
@@ -181,6 +191,24 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.stream = scene.add.graphics().setDepth(STREAM_DEPTH).setVisible(false);
     this.rig = scene.add.container(0, 0, [this.rageGlow, this.armBack, legBack, legFront, this.hoseTube, this.torso, this.head, this.held, this.armFront]);
     this.add([shadow, this.rig]);
+    const rot = (o: Phaser.GameObjects.Components.Transform) => ({ get: () => o.rotation, set: (v: number) => (o.rotation = v), angle: true });
+    const num = <K extends 'x' | 'y' | 'scaleX' | 'scaleY'>(o: Record<K, number>, k: K) => ({ get: () => o[k], set: (v: number) => (o[k] = v) });
+    this.blender = new PoseBlender([
+      num(this.rig, 'y'),
+      rot(this.rig),
+      num(this.rig, 'scaleX'),
+      num(this.rig, 'scaleY'),
+      rot(this.armFront),
+      rot(this.armBack),
+      num(this.armFront, 'scaleY'),
+      rot(legFront),
+      rot(legBack),
+      num(this.torso, 'scaleY'),
+      num(this.head, 'scaleX'),
+      num(this.head, 'scaleY'),
+      rot(this.head),
+      num(this.head, 'y'),
+    ]);
     this.setScale(this.stats.scale);
     this.setDepth(y + 5);
     scene.add.existing(this);
@@ -246,6 +274,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.flashMs = 45;
     }
     this.squash = Math.min(1, this.squash + 0.25);
+    if (Math.abs(this.flinch.value) < 0.6) this.flinch.kick(-2.2 - Math.random() * 1.6);
     if (Math.random() < 0.04) {
       this.yellMs = 350;
       sfx.hurt(this.x);
@@ -255,6 +284,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
   /** Fall over and blow up. Calls back once he has left the stage. */
   die(ctx: BattleContext, onGone: () => void): void {
+    this.blender.release();
     this.mode = 'dying';
     this.stampQueued = false;
     this.rage = 0;
@@ -311,6 +341,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
   update(dtMs: number, ctx: BattleContext): void {
     const dt = dtMs / 1000;
     this.time += dt;
+    const posed = this.mode !== 'rising' && this.alive;
+    if (posed) this.blender.begin();
+    const modeBefore = this.mode;
+    const moveBefore = this.batMove;
 
     if (this.mode === 'idle' && !ctx.intermission) {
       if (this.rage >= 1) this.startRage(ctx);
@@ -334,7 +368,11 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.mode === 'raging') this.updateRage(dtMs, ctx);
     this.reportRage(ctx);
 
-    this.animate(dt, ctx);
+    // Every change of action blends over from the pose he was in.
+    if (this.mode !== modeBefore || (this.mode === 'batting' && this.batMove !== moveBefore)) {
+      this.blender.transition(this.mode === 'raging' ? 140 : this.mode === 'idle' ? 260 : 200);
+    }
+    this.animate(dt, ctx, posed && this.alive);
   }
 
   private think(dtMs: number, ctx: BattleContext): void {
@@ -706,15 +744,20 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.x += Math.sign(dx) * Math.min(Math.abs(dx), step);
       this.y += (ty - this.y) * Math.min(1, dt * 4);
       this.setDepth(this.y + 5);
-      // A stomping walk: legs swing, body bobs, arms pump.
+      // A stomping walk: legs swing, the body is highest as the legs pass each other and drops
+      // onto each step, he leans into the walk and the arms pump against the legs.
       const w = this.time * 11;
-      this.legs[0].rotation = Math.sin(w) * 0.32;
-      this.legs[1].rotation = -Math.sin(w) * 0.32;
-      this.rig.y = -Math.abs(Math.sin(w)) * 8;
-      this.armBack.rotation = Math.sin(w) * 0.35;
-      if (!this.hasBat) this.armFront.rotation = -Math.sin(w) * 0.35;
+      const ease = Math.min(1, Math.abs(dx) / 40);
+      this.legs[0].rotation = Math.sin(w) * 0.36 * ease;
+      this.legs[1].rotation = -Math.sin(w) * 0.36 * ease;
+      this.rig.y = (-Math.abs(Math.cos(w)) * 9 + 3) * ease;
+      this.rig.rotation = (-0.06 + Math.sin(w * 2) * 0.012) * ease;
+      this.armBack.rotation = Math.sin(w) * 0.4 * ease;
+      if (!this.hasBat) this.armFront.rotation = -Math.sin(w) * 0.4 * ease;
+      else this.armFront.rotation = -0.5 + Math.sin(w) * 0.08;
       if (Math.abs(dx) < 2) {
         this.rig.y = 0;
+        this.rig.rotation = 0;
         this.legs[0].rotation = this.legs[1].rotation = 0;
         if (out) {
           this.tripPhase = 'inside';
@@ -838,6 +881,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
         sfx.batHit(this.x - reach * 0.6, 3);
         ctx.fx.floatText(this.x - reach * 0.6, this.y - 220, 'BONK!', '#ffffff', 40, true);
         this.scene.cameras.main.shake(200, 0.011);
+        ctx.fx.hitStop(70);
       } else {
         this.scene.cameras.main.shake(80, 0.003);
       }
@@ -887,6 +931,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       ctx.fx.dust(ix, iy, 24);
       ctx.fx.floatText(ix, iy - 140, 'KRAK!', '#ffe066', 46, true);
       this.scene.cameras.main.shake(340, 0.018);
+      ctx.fx.hitStop(90);
       for (const dog of ctx.dogs) {
         if (!dog.alive) continue;
         if (Math.abs(dog.x - ix) > BAT_SLAM_RADIUS || Math.abs(dog.y - iy) > 110) continue;
@@ -1323,19 +1368,51 @@ export class Neighbor extends Phaser.GameObjects.Container {
   /** Crouch, jump, and slam the ground to send biting dogs flying. */
   private updateSlam(dtMs: number, ctx: BattleContext): void {
     const t = (this.actionT += dtMs / 900);
+    const E = Phaser.Math.Easing;
+    const CROUCH = 0.28, TOP = 0.5, LAND = 0.65;
+    const HEIGHT = 78;
     let y = 0;
-    let sq = 0;
-    if (t < 0.25) sq = Phaser.Math.Easing.Quadratic.Out(t / 0.25) * 0.12;
-    else if (t < 0.55) y = -Math.sin(((t - 0.25) / 0.3) * Math.PI * 0.5) * 70;
-    else if (t < 0.65) y = -70 * (1 - (t - 0.55) / 0.1);
-    else sq = (1 - (t - 0.65) / 0.35) * 0.1;
+    let sq = 0; // + squashed, - stretched
+    let armUp: number; // 0 = hanging, 1 = both fists high over his head
+    let lean = 0;
+    if (t < CROUCH) {
+      // Anticipation: sink down, fists come up, lean back a little.
+      const k = E.Quadratic.Out(t / CROUCH);
+      sq = 0.15 * k;
+      armUp = E.Sine.InOut(Math.min(1, t / CROUCH));
+      lean = 0.06 * k;
+    } else if (t < TOP) {
+      // Spring up, stretched tall at take-off, round at the top.
+      const k = (t - CROUCH) / (TOP - CROUCH);
+      y = -HEIGHT * E.Quadratic.Out(k);
+      sq = -0.1 * (1 - k);
+      armUp = 1;
+      lean = 0.06 * (1 - k);
+    } else if (t < LAND) {
+      // Drop like a stone, fists hammering down with him.
+      const k = (t - TOP) / (LAND - TOP);
+      y = -HEIGHT * (1 - E.Quadratic.In(k));
+      sq = -0.07 * k;
+      armUp = 1 - 1.25 * E.Quadratic.In(k);
+      lean = -0.08 * k;
+    } else {
+      // Impact: a heavy squash that wobbles out, arms recovering.
+      const k = (t - LAND) / (1 - LAND);
+      sq = 0.2 * Math.exp(-k * 5) * Math.cos(k * 13);
+      armUp = -0.25 * (1 - E.Cubic.Out(k));
+      lean = -0.08 * (1 - E.Cubic.Out(k));
+    }
     this.rig.y = y;
+    this.rig.rotation = lean;
     this.rig.scaleY = 1 - sq;
     this.rig.scaleX = 1 + sq * 0.6;
-    this.armFront.rotation = t > 0.25 && t < 0.65 ? -2.6 : 0;
-    this.armBack.rotation = t > 0.25 && t < 0.65 ? 2.4 : 0;
-    this.yellMs = Math.max(this.yellMs, t > 0.25 ? 100 : 0);
-    if (t > 0.25 && !this.swooshed) {
+    // Both fists up in front of him, then hammered down onto the lawn.
+    this.armFront.rotation = 2.3 * armUp;
+    this.armBack.rotation = 2.5 * armUp;
+    this.legs[0].rotation = t > CROUCH && t < LAND ? -0.18 * Math.sin(((t - CROUCH) / (LAND - CROUCH)) * Math.PI) : 0;
+    this.legs[1].rotation = -this.legs[0].rotation * 0.8;
+    this.yellMs = Math.max(this.yellMs, t > CROUCH * 0.6 ? 100 : 0);
+    if (t > CROUCH && !this.swooshed) {
       this.swooshed = true;
       sfx.grunt(this.x);
     }
@@ -1345,6 +1422,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       sfx.stomp(this.x - 80);
       ctx.fx.shockwave(this.x - 80, this.y, this.look.outfit >= 5 ? 0xff6a00 : 0xffd23f);
       this.scene.cameras.main.shake(260, 0.01);
+      ctx.fx.hitStop(50);
       for (const dog of ctx.dogs) {
         // A dog running off with his stuff is already out of reach.
         if (dog.alive && !dog.isLured && dog.x > MELEE_LINE_X - 180) dog.takeDamage(this.stats.slamDamage, ctx, 240 + Math.random() * 160);
@@ -1364,8 +1442,11 @@ export class Neighbor extends Phaser.GameObjects.Container {
     return new Phaser.Math.Vector2(this.x + (this.rig.x + lx) * this.scaleX, this.y + (this.rig.y + ly) * this.scaleY);
   }
 
-  private animate(dt: number, ctx: BattleContext): void {
-    if (this.alive) this.scaleX = this.stats.scale * this.turn;
+  private animate(dt: number, ctx: BattleContext, posed: boolean): void {
+    // Turn around through a quick squeeze; the whirlwind sets its own spin.
+    const whirling = this.mode === 'batting' && this.batMove === 'whirl';
+    this.turnShown = whirling ? this.turn : moveToward(this.turnShown, this.turn, 8, dt);
+    if (this.alive) this.scaleX = this.stats.scale * (whirling ? this.turnShown : Math.sign(this.turnShown || 1) * Math.max(0.12, Math.abs(this.turnShown)));
     const t = this.time;
     const rage = this.look.rage;
     const raging = this.mode === 'raging';
@@ -1379,22 +1460,11 @@ export class Neighbor extends Phaser.GameObjects.Container {
       if (this.mode === 'idle') this.rig.rotation = Math.sin(t * 1.2) * 0.02;
     }
     if (this.alive) {
+      // Trembling with anger: a fast, smooth tremor rather than random jumps every frame.
       const shake = (1 + rage * 5) * (busy ? 1.5 : 1) * (raging ? 3 : 1) + this.rage * 3;
-      this.rig.x = (Math.random() - 0.5) * shake;
-      this.head.rotation = Math.sin(t * 3.1) * 0.05 + (Math.random() - 0.5) * rage * 0.08;
-    }
-    // Hand follows the arm so the held junk sits in his fist.
-    if (this.held.visible) {
-      const a = this.armFront.rotation;
-      const armLen = this.armFront.scaleY / artScale();
-      const reach = (this.mode === 'hosing' ? RIG.hand + 22 : this.hasBat ? RIG.hand - 6 : RIG.hand + 6) * armLen;
-      this.held.setPosition(RIG.shoulderFront.x - Math.sin(a) * reach, RIG.shoulderFront.y + Math.cos(a) * reach);
-      this.held.rotation = a;
-      if (this.mode === 'grilling') {
-        // Held level, poking from his fist into his mouth.
-        this.held.x += 26;
-        this.held.rotation = 0.1;
-      }
+      const speed = 16 + rage * 12 + (raging ? 18 : 0);
+      this.rig.x = wobble(t * speed, 1.3) * shake * 0.7;
+      this.head.rotation = Math.sin(t * 3.1) * 0.05 + wobble(t * speed * 1.2, 4.1) * rage * 0.05;
     }
     // Legs plant firmly; a little stance shift while busy.
     const steppingIn = (this.mode === 'throwing' && this.stats.projectile === 'brick') || this.mode === 'shedTrip' || this.mode === 'batting';
@@ -1408,6 +1478,53 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.squash = Math.max(0, this.squash - dt * 4);
       this.rig.scaleX = 1 + this.squash * 0.05;
       this.rig.scaleY = 1 - this.squash * 0.04;
+    }
+
+    // Blend out of the previous action, with breathing and flinches layered on top.
+    const walking = this.mode === 'shedTrip' && this.tripPhase !== 'inside';
+    this.walkW += ((walking ? 1 : 0) - this.walkW) * Math.min(1, dt * 8);
+    if (posed) {
+      const fl = this.flinch.step(dt);
+      const calm = this.mode === 'idle' ? 1 : 0.4;
+      const breath = Math.sin(t * 2.4);
+      // While walking the head lags a beat behind the body's bob.
+      const w = this.time * 11;
+      const headLag = this.walkW * (Math.abs(Math.cos(w - 0.7)) - Math.abs(Math.cos(w))) * 5;
+      // Same order as the blender's channels:
+      // rig y, rig rotation, rig scaleX, rig scaleY, front arm, back arm, front arm scaleY,
+      // front leg, back leg, torso scaleY, head scaleX, head scaleY, head rotation, head y.
+      this.blender.end(dt * 1000, [
+        0,
+        fl * 0.018,
+        0,
+        0,
+        fl * -0.05 + breath * 0.025 * calm,
+        fl * 0.04 - breath * 0.02 * calm,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        fl * 0.09 + Math.sin(t * 1.3) * 0.03 * calm,
+        -breath * 3.5 * calm + headLag,
+      ]);
+    } else {
+      this.flinch.reset();
+    }
+
+    // Hand follows the arm so the held junk sits in his fist.
+    if (this.held.visible) {
+      const a = this.armFront.rotation;
+      const armLen = this.armFront.scaleY / artScale();
+      const reach = (this.mode === 'hosing' ? RIG.hand + 22 : this.hasBat ? RIG.hand - 6 : RIG.hand + 6) * armLen;
+      this.held.setPosition(RIG.shoulderFront.x - Math.sin(a) * reach, RIG.shoulderFront.y + Math.cos(a) * reach);
+      this.held.rotation = a;
+      if (this.mode === 'grilling') {
+        // Held level, poking from his fist into his mouth.
+        this.held.x += 26;
+        this.held.rotation = 0.1;
+      }
     }
 
     if (this.yellMs > 0) this.yellMs -= dt * 1000;

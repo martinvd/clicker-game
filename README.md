@@ -40,6 +40,7 @@ src/
   entities/          Dog, Neighbor, NeighborYard, Kennel, Projectile: rigs of part images animated in code
   systems/           FrenzySystem and the BattleContext interface entities use
   fx/Effects.ts      Every particle burst, floating number and screen effect
+  fx/motion.ts       Animation helpers: springs, smoothing, pose blending between actions, smooth screen shake
   ui/                HUD, upgrade cards and panel, announcement banner
   scenes/            Boot (generates textures, loads save), Battle (simulation), UI (overlay)
 ```

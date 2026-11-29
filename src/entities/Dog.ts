@@ -7,6 +7,7 @@ import type { DogBreed } from '../config/breeds';
 import { LAWN, MELEE_LINE_X } from '../config/layout';
 import type { BattleContext } from '../systems/BattleContext';
 import type { ShedCat } from './ShedCat';
+import { approach, moveToward, Spring, wobble } from '../fx/motion';
 
 type DogState = 'spawning' | 'running' | 'attacking' | 'cheering' | 'dying';
 
@@ -58,6 +59,28 @@ export class Dog extends Phaser.GameObjects.Container {
   private readonly bodyY: number;
   private readonly bodyW: number;
 
+  // ---- animation state (pure presentation; the simulation never reads it) ----
+  /** Which way the dog wants to face, and the shown value that turns through 0 for a quick flip. */
+  private facing = 1;
+  private facingShown = 1;
+  /** Blend weights, so poses ease into each other instead of popping. */
+  private wRun = 0;
+  private wCheer = 0;
+  private wStun = 0;
+  private wFight = 0;
+  /** Squash (negative) and stretch (positive) that wobbles back after landings, lunges and hits. */
+  private readonly squash = new Spring(380, 15);
+  /** Recoil from being hit: the head snaps back and the body rocks. */
+  private readonly recoil = new Spring(240, 13);
+  /** Tail and ears trail behind the body's bounce. */
+  private tailLag = 0;
+  private lastRigY = 0;
+  private lastBiteT = -1;
+  /** Time in the air after a knockback, its expected length, and a backflip for the big ones. */
+  private air = { t: 0, total: 0, flip: 0 };
+  private landSpeed = 0;
+  private dustOnLanding = false;
+
   constructor(scene: Phaser.Scene, x: number, y: number, breed: DogBreed, hpMod: number) {
     super(scene, x, y);
     this.breed = breed;
@@ -96,8 +119,10 @@ export class Dog extends Phaser.GameObjects.Container {
     this.hpFill = scene.add.rectangle(-HP_BAR_W / 2 + 1, barY, HP_BAR_W - 2, 4, 0x3ddc84).setOrigin(0, 0.5);
     this.add([this.shadow, this.rig, this.hpBack, this.hpTrail, this.hpFill]);
 
-    // Pop out of the kennel door.
+    // Pop out of the kennel door with a little hop.
     this.setScale(0.1 * breed.scale);
+    this.hop.vy = -260;
+    this.squash.kick(4);
     scene.tweens.add({
       targets: this,
       scale: breed.scale,
@@ -139,10 +164,15 @@ export class Dog extends Phaser.GameObjects.Container {
     if (!this.alive || this.isHidden) return;
     this.hp -= amount;
     this.flashMs = 90;
+    this.recoil.kick(-7 - Math.min(8, knockback / 80));
+    this.squash.kick(-2.5);
     if (knockback > 0) {
       if (this.hp > 0) sfx.yelp(this.x, this.breed.tier);
       this.hop.vy = (-320 - Math.random() * 120) * lift;
       this.hop.vx = -knockback;
+      // Launched: stretch, and the big ones turn a backflip on the way.
+      this.air = { t: 0, total: (2 * -this.hop.vy) / 1400, flip: lift >= 1.4 ? -Math.PI * 2 : 0 };
+      this.squash.kick(5);
       // Knocked out of a bite: drop it, so the dog doesn't slide back frozen mid-lunge and land it later.
       this.biteT = -1;
       if (this.mode === 'attacking') this.mode = 'running';
@@ -230,7 +260,7 @@ export class Dog extends Phaser.GameObjects.Container {
       this.x += Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
       this.y += (lure.y - this.y) * Math.min(1, dt * 3);
       this.phase += dt * (speed / 9);
-      this.rig.scaleX = dx < 0 ? -1 : 1;
+      this.facing = dx < 0 ? -1 : 1;
       this.mode = 'running';
       this.biteT = -1;
     } else if (lure.home) {
@@ -272,7 +302,7 @@ export class Dog extends Phaser.GameObjects.Container {
     if (this.lure?.carried) ctx.fx.sparkle(this.x + 20, this.y - 30, 0xffffff, 6);
     this.dropCarried();
     this.lure = null;
-    this.rig.scaleX = 1;
+    this.facing = 1;
     this.biteT = -1;
     this.mode = 'running';
   }
@@ -285,6 +315,8 @@ export class Dog extends Phaser.GameObjects.Container {
       if (this.flashMs <= 0) this.flashMs = 40;
     }
     if (pushSpeed > 0 && Math.random() < 0.02) sfx.whimper(this.x);
+    // Leaning into the jet, legs scrabbling.
+    if (pushSpeed > 0) this.recoil.value = Math.min(this.recoil.value, -0.6);
     this.hop.vx = Math.min(this.hop.vx, -pushSpeed);
     this.biteT = -1;
     if (this.mode === 'attacking') this.mode = 'running';
@@ -306,6 +338,16 @@ export class Dog extends Phaser.GameObjects.Container {
     }
 
     this.updateHop(dt);
+    if (this.dustOnLanding) {
+      this.dustOnLanding = false;
+      ctx.fx.dust(this.x, this.y, 4);
+    }
+
+    if (this.mode === 'dying') {
+      // The death tweens own the rig now.
+      this.setDepth(this.y);
+      return;
+    }
 
     if (this.stunMs > 0 && this.alive) {
       this.stunMs -= dtMs;
@@ -333,7 +375,7 @@ export class Dog extends Phaser.GameObjects.Container {
     }
     if (this.chasing) {
       this.chasing = false;
-      this.rig.scaleX = 1;
+      this.facing = 1;
       this.biteT = -1;
       this.mode = 'running';
     }
@@ -376,8 +418,6 @@ export class Dog extends Phaser.GameObjects.Container {
         if (!ctx.intermission) this.mode = this.x >= this.stopX ? 'attacking' : 'running';
         else if (Math.random() < dt * 0.6) ctx.fx.hearts1(this.x, this.y - 70 * this.scaleY);
         break;
-      case 'dying':
-        break;
     }
 
     this.animate(dt, frenzy);
@@ -394,6 +434,7 @@ export class Dog extends Phaser.GameObjects.Container {
       this.hop.y += this.hop.vy * dt;
       this.hop.vx *= 1 - dt * 2;
       if (this.hop.y >= 0) {
+        this.landSpeed = this.hop.vy;
         this.hop.y = 0;
         this.hop.vy = 0;
         this.hop.vx = 0;
@@ -445,13 +486,13 @@ export class Dog extends Phaser.GameObjects.Container {
       this.x += (dx / len) * Math.min(len, speed * dt);
       this.y += (dy / len) * Math.min(len, speed * dt);
       this.phase += dt * (speed / 9);
-      this.rig.scaleX = dx < 0 ? -1 : 1;
+      this.facing = dx < 0 ? -1 : 1;
       this.mode = 'running';
       this.biteT = -1;
       return;
     }
     this.mode = 'attacking';
-    this.rig.scaleX = cat.x < this.x ? -1 : 1;
+    this.facing = cat.x < this.x ? -1 : 1;
     if (this.biteT >= 0) {
       this.biteT += dtMs / (frenzy ? BITE_MS * 0.6 : BITE_MS);
       if (!this.bitLanded && this.biteT >= 0.5) {
@@ -501,59 +542,176 @@ export class Dog extends Phaser.GameObjects.Container {
   private animate(dt: number, frenzy: boolean): void {
     if (this.stunMs <= 0 && this.dizzyStars?.[0].visible) for (const s of this.dizzyStars) s.setVisible(false);
     const stunned = this.stunMs > 0;
-    const running = this.mode === 'running';
-    const cheering = this.mode === 'cheering';
+    const running = this.mode === 'running' && !stunned;
+    const cheering = this.mode === 'cheering' && !stunned;
+    const fighting = this.mode === 'attacking' && !stunned;
     const now = this.scene.time.now / 1000;
+    const airborne = this.hop.y < 0 || this.hop.vy !== 0;
 
-    // Legs: a gallop when running, a gentle shuffle otherwise.
-    const swing = stunned ? 0 : running ? 0.75 : this.mode === 'attacking' ? 0.12 : 0;
-    const s = Math.sin(this.phase);
-    const c = Math.cos(this.phase);
-    this.legs[0].rotation = s * swing; // near front
-    this.legs[1].rotation = -s * swing * 0.9; // far back
-    this.legs[2].rotation = c * swing * 0.9; // far front
-    this.legs[3].rotation = -c * swing; // near back
+    // Ease between poses rather than snapping.
+    this.wRun = approach(this.wRun, running ? 1 : 0, 9, dt);
+    this.wCheer = approach(this.wCheer, cheering ? 1 : 0, 8, dt);
+    this.wStun = approach(this.wStun, stunned ? 1 : 0, 10, dt);
+    this.wFight = approach(this.wFight, fighting ? 1 : 0, 8, dt);
+    const wRun = this.wRun;
 
-    // Body bob, bite lunge, cheer jumps, hop offset.
+    // ---- gallop: front and back pairs out of step, skewed so the push is quicker than the reach ----
+    const p = this.phase;
+    const gait = (x: number) => Math.sin(x + 0.45 * Math.sin(x));
+    const stride = 0.78 * wRun;
+    const paw = this.wFight * 0.12 * Math.max(0, Math.sin(now * 7 + this.catAngle));
+    let legNF = gait(p) * stride - paw;
+    let legFF = gait(p - 0.55) * stride * 0.9;
+    let legNB = gait(p + Math.PI) * stride;
+    let legFB = gait(p + Math.PI - 0.5) * stride * 0.9;
+
+    // Body: one bound per stride, rocking front to back, stretching out in the reach.
     let rigX = 0;
-    let rigY = running ? -Math.abs(s) * 5 : 0;
-    let tilt = running ? Math.sin(this.phase * 2) * 0.04 : 0;
-    let headRot = running ? Math.sin(this.phase * 2) * 0.06 : Math.sin(now * 3 + this.phase) * 0.05;
-    let biting = false;
-    if (this.biteT >= 0) {
-      const k = Math.sin(Math.min(1, this.biteT) * Math.PI);
-      rigX = k * 22;
-      tilt = -k * 0.12;
-      headRot = -k * 0.25;
-      biting = this.biteT > 0.15 && this.biteT < 0.85;
+    let rigY = -(1 - Math.cos(p)) * 4.5 * wRun;
+    let tilt = Math.sin(p - 0.7) * 0.085 * wRun;
+    let sx = 1 + Math.sin(p + 0.9) * 0.065 * wRun;
+    let sy = 1 - Math.sin(p + 0.9) * 0.05 * wRun;
+    let headRot = -tilt * 0.75 + Math.sin(p - 1.3) * 0.05 * wRun;
+
+    // Standing: breathing, weight shifts, and a forward lean while fighting.
+    const still = 1 - wRun;
+    const breath = Math.sin(now * (fighting ? 5.2 : 3.2) + this.phase);
+    sy += breath * 0.028 * still;
+    sx -= breath * 0.012 * still;
+    tilt += (0.05 * this.wFight + Math.sin(now * 1.7 + this.catAngle) * 0.015) * still;
+    headRot += (Math.sin(now * 2.6 + this.phase) * 0.06 - 0.04 * this.wFight) * still;
+
+    // ---- bite: pull back, snap forward stretched, chomp, recover ----
+    let mouthOpen = false;
+    const b = this.biteT;
+    if (b >= 0) {
+      const lunge = Phaser.Math.Easing;
+      let bx: number, bt: number, bh: number, bs: number;
+      if (b < 0.3) {
+        const k = lunge.Quadratic.Out(b / 0.3);
+        bx = -9 * k;
+        bt = 0.06 * k;
+        bh = -0.1 * k;
+        bs = -0.07 * k;
+      } else if (b < 0.5) {
+        const k = lunge.Quadratic.In((b - 0.3) / 0.2);
+        bx = -9 + 37 * k;
+        bt = 0.06 - 0.2 * k;
+        bh = -0.1 - 0.24 * k;
+        bs = -0.07 + 0.19 * k;
+      } else {
+        const k = lunge.Cubic.Out((b - 0.5) / 0.5);
+        bx = 28 * (1 - k);
+        bt = -0.14 * (1 - k);
+        bh = -0.34 * (1 - k);
+        bs = 0.12 * (1 - k);
+      }
+      rigX += bx;
+      tilt += bt;
+      headRot += bh;
+      sx += bs;
+      sy -= bs * 0.6;
+      mouthOpen = b > 0.2 && b < 0.5;
+      // Chomp: a little squash the moment the jaws close.
+      if (this.lastBiteT < 0.5 && b >= 0.5) this.squash.kick(-3.2);
     }
-    if (cheering) {
-      rigY = -Math.abs(Math.sin(this.phase)) * 26;
-      headRot = -0.3;
-      biting = Math.sin(this.phase * 2) > 0;
+    this.lastBiteT = b;
+
+    // ---- cheering: proper hops with a squash on every landing ----
+    if (this.wCheer > 0.001) {
+      const c = (this.phase / Math.PI) % 1;
+      const w = this.wCheer;
+      let hy = 0;
+      let hs = 0;
+      if (c < 0.22) hs = -Math.sin((c / 0.22) * Math.PI) * 0.16; // crouch on the ground
+      else {
+        const k = (c - 0.22) / 0.78;
+        hy = -4 * k * (1 - k) * 30; // a real arc
+        hs = Math.abs(1 - 2 * k) * 0.1; // stretched while fast, round at the top
+      }
+      rigY += hy * w;
+      sy += hs * w;
+      sx -= hs * 0.6 * w;
+      headRot += -0.3 * w;
+      tilt += Math.sin(this.phase * 0.5) * 0.06 * w;
+      mouthOpen = mouthOpen || (cheering && c > 0.3 && c < 0.8);
+      legNF -= 0.5 * w * Math.min(1, hy / -10);
+      legFF -= 0.4 * w * Math.min(1, hy / -10);
+      legNB += 0.4 * w * Math.min(1, hy / -10);
+      legFB += 0.3 * w * Math.min(1, hy / -10);
     }
-    if (stunned) {
-      // Woozy sway, head lolling.
-      rigY = 0;
-      tilt = Math.sin(now * 5) * 0.1;
-      headRot = Math.sin(now * 5 + 1) * 0.22 + 0.1;
-      biting = false;
+
+    // ---- stunned: woozy sway, head lolling, legs wobbly ----
+    if (this.wStun > 0.001) {
+      const w = this.wStun;
+      tilt += Math.sin(now * 5) * 0.1 * w;
+      headRot += (Math.sin(now * 5 + 1) * 0.22 + 0.12) * w;
+      sy -= 0.04 * w;
+      sx += 0.03 * w;
+      legNF += Math.sin(now * 5) * 0.15 * w;
+      legNB -= Math.sin(now * 5) * 0.15 * w;
     }
+
+    // ---- knocked into the air: nose up on the way up, nose down coming in, backflip for big hits ----
+    if (airborne) {
+      this.air.t += dt;
+      const k = this.air.total > 0 ? Phaser.Math.Clamp(this.air.t / this.air.total, 0, 1) : 1;
+      tilt += Phaser.Math.Clamp(this.hop.vy * 0.0005, -0.4, 0.4) + this.air.flip * Phaser.Math.Easing.Sine.InOut(k);
+      // Legs splay in the air.
+      legNF -= 0.45;
+      legFF -= 0.35;
+      legNB += 0.45;
+      legFB += 0.35;
+    } else if (this.landSpeed !== 0) {
+      // Touchdown: squash and a puff of dust.
+      this.squash.kick(-Math.min(7, 1.5 + this.landSpeed / 140));
+      if (this.landSpeed > 250) this.dustOnLanding = true;
+      this.landSpeed = 0;
+      this.air.flip = 0;
+    }
+
+    // Springs: squash and stretch, and the recoil from hits.
+    const sq = this.squash.step(dt);
+    sy += sq * 0.1;
+    sx -= sq * 0.06;
+    const rc = this.recoil.step(dt);
+    headRot += rc * 0.05;
+    tilt += rc * 0.012;
+    rigX += rc * 0.6;
+
     if (frenzy) {
-      rigX += (Math.random() - 0.5) * 3;
-      rigY += (Math.random() - 0.5) * 3;
+      rigX += wobble(now * 38, this.phase) * 2;
+      rigY += wobble(now * 41, this.phase + 3) * 2;
     }
-    this.rig.setPosition(rigX * Math.sign(this.rig.scaleX), rigY + this.hop.y / this.scaleY);
-    this.rig.rotation = tilt;
+
+    // Turn around through a quick squeeze instead of flipping on one frame.
+    this.facingShown = moveToward(this.facingShown, this.facing, 9, dt);
+    const face = this.facingShown >= 0 ? 1 : -1;
+    const faceMag = Math.max(0.12, Math.abs(this.facingShown));
+
+    const y = rigY + this.hop.y / this.scaleY;
+    this.rig.setPosition(rigX * face, y);
+    this.rig.rotation = tilt * face;
+    this.rig.setScale(face * faceMag * Math.max(0.6, sx), Math.max(0.6, sy));
     this.head.rotation = headRot;
-    const headKey = dogKey(this.breed.tier, biting ? 'headBite' : 'head');
+    this.legs[0].rotation = legNF;
+    this.legs[1].rotation = legFB;
+    this.legs[2].rotation = legFF;
+    this.legs[3].rotation = legNB;
+    const headKey = dogKey(this.breed.tier, mouthOpen ? 'headBite' : 'head');
     if (this.head.texture.key !== headKey) this.head.setTexture(headKey);
-    const wagSpeed = running ? 18 : cheering ? 26 : 10;
-    this.tail.rotation = Math.sin(now * wagSpeed + this.phase) * (this.breed.tier < 2 ? 0.5 : 0.25) - 0.1;
+
+    // Tail: a wag on top of a lagging follow-through of the body's bounce; up and streaming while running.
+    const vy = dt > 0 ? (y - this.lastRigY) / dt : 0;
+    this.lastRigY = y;
+    this.tailLag = approach(this.tailLag, Phaser.Math.Clamp(vy * 0.0022, -0.5, 0.5), 10, dt);
+    const wagSpeed = 10 + 8 * wRun + 16 * this.wCheer;
+    const wagSize = (this.breed.tier < 2 ? 0.5 : 0.25) * (1 - 0.5 * wRun) * (1 - 0.7 * this.wStun);
+    this.tail.rotation = Math.sin(now * wagSpeed + this.phase) * wagSize - 0.1 + 0.3 * wRun - 0.35 * this.wStun + this.tailLag;
 
     // Shadow shrinks while airborne.
-    const air = Math.min(1, -this.hop.y / 120);
-    this.shadow.setScale(1 - air * 0.5);
+    const lift = Math.min(1, -this.hop.y / 120);
+    this.shadow.setScale((1 - lift * 0.5) * (1 + (sx - 1) * 0.6), 1 - lift * 0.5);
 
     // Hit flash, frenzy glow.
     if (this.flashMs > 0) {
@@ -598,18 +756,37 @@ export class Dog extends Phaser.GameObjects.Container {
     this.hpBack.setVisible(false);
     this.hpFill.setVisible(false);
     this.hpTrail.setVisible(false);
-    this.scene.tweens.add({
-      targets: this.rig,
-      angle: -100,
-      y: -10,
-      duration: 380,
-      ease: 'Quad.easeIn',
+    this.dizzyStars?.forEach((st) => st.setVisible(false));
+    this.head.setTexture(dogKey(this.breed.tier, 'headBite'));
+    // A yelp-hop up, keel over onto its back, a bounce, legs twitching in the air, then fade out.
+    const r = this.rig;
+    const face = this.facingShown >= 0 ? 1 : -1;
+    const startY = r.y;
+    r.setScale(face, 1);
+    const tw = this.scene.tweens;
+    tw.add({ targets: r, y: startY - 34, duration: 170, ease: 'Quad.easeOut' });
+    tw.add({ targets: r, rotation: -0.8 * face, duration: 170, ease: 'Quad.easeOut' });
+    tw.add({ targets: r, y: -6, delay: 170, duration: 240, ease: 'Bounce.easeOut' });
+    tw.add({ targets: r, rotation: -1.72 * face, delay: 170, duration: 260, ease: 'Back.easeOut' });
+    tw.add({ targets: r, scaleY: 0.82, delay: 330, duration: 90, yoyo: true, ease: 'Quad.easeOut' });
+    tw.add({
+      targets: this.legs,
+      rotation: { getEnd: (_t: unknown, _k: string, _v: number, i: number) => (i % 2 ? 0.55 : -0.55) },
+      delay: 200,
+      duration: 110,
+      yoyo: true,
+      repeat: 2,
+      ease: 'Sine.easeInOut',
     });
-    this.scene.tweens.add({
+    tw.add({ targets: this.tail, rotation: -0.5, duration: 300, ease: 'Quad.easeOut' });
+    this.scene.time.delayedCall(330, () => {
+      if (this.scene) ctx.fx.dust(this.x, this.y, 5);
+    });
+    tw.add({
       targets: this,
       alpha: 0,
-      delay: 300,
-      duration: 420,
+      delay: 620,
+      duration: 380,
       onComplete: () => this.destroy(),
     });
   }

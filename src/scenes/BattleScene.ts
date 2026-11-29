@@ -18,6 +18,7 @@ import { Projectile } from '../entities/Projectile';
 import { ShedCat } from '../entities/ShedCat';
 import { DEBUG, exposeForDev } from '../debug';
 import { DEPTH, Effects } from '../fx/Effects';
+import { installSmoothShake } from '../fx/motion';
 import type { BattleContext } from '../systems/BattleContext';
 import { FrenzySystem } from '../systems/FrenzySystem';
 
@@ -130,8 +131,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
 
   update(_time: number, deltaMs: number): void {
     const realDt = Math.min(deltaMs, 50);
-    this.updateSlowmo(realDt);
-    const dt = realDt * this.slowmo.factor * DEBUG.speed;
+    const freeze = this.updateSlowmo(realDt);
+    const dt = realDt * this.slowmo.factor * DEBUG.speed * freeze;
     const stats = this.state.stats;
 
     this.frenzy.update(dt, this.intermission);
@@ -162,15 +163,18 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     }
   }
 
-  private updateSlowmo(realDt: number): void {
+  /** Returns the hit-stop factor for this frame (1 when no hit-stop is running). */
+  private updateSlowmo(realDt: number): number {
     if (this.slowmo.realMsLeft > 0) {
       this.slowmo.realMsLeft -= realDt;
       if (this.slowmo.realMsLeft <= 0) this.slowmo.factor = 1;
     }
-    const f = this.slowmo.factor * DEBUG.speed;
+    const freeze = this.fx.hitStopFactor(realDt);
+    const f = this.slowmo.factor * DEBUG.speed * freeze;
     this.tweens.timeScale = f;
     this.time.timeScale = f;
     this.fx.timeScale = f;
+    return freeze;
   }
 
   private updateProjectiles(dt: number): void {
@@ -458,6 +462,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private setupCamera(): void {
     const cam = this.cameras.main;
     cam.setBounds(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    installSmoothShake(cam);
     if (DEBUG.noFx) return;
     try {
       Phaser.Actions.AddEffectBloom(cam, { threshold: 0.72, blurRadius: 2, blurSteps: 3, blendAmount: 0.55 });

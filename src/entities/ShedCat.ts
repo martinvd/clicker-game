@@ -4,6 +4,7 @@ import { artScale } from '../art/canvas';
 import { YARD } from '../art/yardArt';
 import { LAWN } from '../config/layout';
 import type { BattleContext } from '../systems/BattleContext';
+import { approach, moveToward } from '../fx/motion';
 
 const RUN_SPEED = 560;
 const SCALE = 1.35;
@@ -34,6 +35,10 @@ export class ShedCat {
   private wordMs = 400;
   private flashMs = 0;
   private trailShown = 1;
+  /** -1 faces right (the texture faces left); the shown value turns through 0 for a quick flip. */
+  private facing = 1;
+  private facingShown = 1;
+  private stretch = 0;
 
   constructor(scene: Phaser.Scene, x: number, y: number, hp: number) {
     this.scene = scene;
@@ -80,18 +85,24 @@ export class ShedCat {
     if (!this.catchable) return;
     this.hp = Math.max(0, this.hp);
     this.state = 'fleeing';
-    this.body.setTexture(YARD.catRun1).setFlipX(true).clearTint();
+    this.body.setTexture(YARD.catRun1).clearTint();
+    // Turn tail and leap for the fence in a proper arc.
+    this.body.setScale(-artScale(SCALE) * 0.9, artScale(SCALE) * 1.15).setRotation(0);
+    this.scene.tweens.add({ targets: this.body, scaleX: -artScale(SCALE), scaleY: artScale(SCALE), duration: 300, ease: 'Back.easeOut' });
+    this.scene.tweens.add({ targets: this.body, rotation: -0.35, duration: 750, ease: 'Sine.easeInOut' });
+    this.scene.tweens.add({ targets: this.body, y: -120, duration: 320, ease: 'Quad.easeOut' });
+    this.scene.tweens.add({ targets: this.body, y: 0, delay: 320, duration: 430, ease: 'Quad.easeIn' });
     ctx.fx.floatText(this.x, this.y - 110, 'MIAAAUW!', '#ffb02e', 32, true);
     sfx.catYowl(this.x);
     ctx.fx.dust(this.x, this.y, 10);
     for (const r of [this.hpFill, this.hpTrail]) r.setVisible(false);
+    this.scene.tweens.add({ targets: this.root, alpha: 0, delay: 450, duration: 300 });
     this.scene.tweens.add({
       targets: this.root,
-      x: this.x - 160,
-      y: LAWN.top - 150,
-      alpha: 0,
+      x: this.x - 200,
+      y: LAWN.top - 60,
       duration: 750,
-      ease: 'Quad.easeIn',
+      ease: 'Sine.easeIn',
       onComplete: () => {
         this.state = 'gone';
         this.root.destroy();
@@ -113,11 +124,19 @@ export class ShedCat {
       r.x += Math.sign(dx) * Math.min(Math.abs(dx), RUN_SPEED * dt);
       r.y += (this.target.y - r.y) * Math.min(1, dt * 3);
       this.body.setTexture(Math.floor(this.t * 11) % 2 === 0 ? YARD.catRun1 : YARD.catRun2);
-      this.body.y = -Math.abs(Math.sin(this.t * 17)) * 7;
+      // Bounding: stretched out in the air, squashed as it lands, leaning into the run.
+      const bound = Math.sin(this.t * 17);
+      this.body.y = -Math.abs(bound) * 9;
+      this.stretch = Math.abs(bound) * 0.12 - 0.06;
+      this.body.rotation = (dx < 0 ? 1 : -1) * 0.06 * Math.cos(this.t * 17);
+      this.facing = dx < 0 ? 1 : -1;
       if (Math.abs(dx) < 4) {
         this.state = 'cornered';
         this.body.setTexture(YARD.catHiss);
         this.body.y = 0;
+        this.body.rotation = 0;
+        // Skid to a halt and puff up.
+        this.stretch = -0.25;
         ctx.fx.floatText(r.x, r.y - 110, 'KSSSSHH!', '#ffffff', 30, true);
         sfx.catHiss(r.x);
       }
@@ -135,10 +154,16 @@ export class ShedCat {
       }
       r.x += (this.target.x - r.x) * Math.min(1, dt * 6);
       r.y += (this.target.y - r.y) * Math.min(1, dt * 6);
+      const wasUp = this.hop > 0;
       this.hop = Math.max(0, this.hop - dt * 4);
-      this.body.y = -Math.sin(this.hop * Math.PI) * 26;
+      const k = 1 - this.hop;
+      this.body.y = -Math.sin(k * Math.PI) * 26 * (wasUp ? 1 : 0);
+      // Stretched on the way up and down, squashed on landing, puffed and trembling in between.
+      if (wasUp && this.hop > 0) this.stretch = Math.abs(Math.cos(k * Math.PI)) * 0.14;
+      else if (wasUp) this.stretch = -0.2;
+      this.stretch = approach(this.stretch, Math.sin(this.t * 9) * 0.03, 9, dt);
       this.body.x = Math.sin(this.t * 60) * 1.5;
-      this.body.setFlipX(this.dogsBehind(ctx));
+      this.facing = this.dogsBehind(ctx) ? -1 : 1;
       // The scuffle: a cloud of dust and shouting while dogs are on it.
       const onIt = ctx.dogs.filter((d) => d.alive && d.isChasingCat && Math.abs(d.x - r.x) < 90 && Math.abs(d.y - r.y) < 50).length;
       if (onIt > 0) {
@@ -156,6 +181,9 @@ export class ShedCat {
       }
     }
     r.setDepth(r.y);
+    this.facingShown = moveToward(this.facingShown, this.facing, 10, dt);
+    const face = (this.facingShown >= 0 ? 1 : -1) * Math.max(0.15, Math.abs(this.facingShown));
+    this.body.setScale(artScale(SCALE) * face * (1 - this.stretch * 0.5), artScale(SCALE) * (1 + this.stretch));
     if (this.flashMs > 0) {
       this.flashMs -= dtMs;
       this.body.setTintMode(Phaser.TintModes.FILL).setTint(0xffffff);

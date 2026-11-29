@@ -208,6 +208,7 @@ export class Kennel extends Phaser.GameObjects.Container {
     if (this.charge < 1) this.charge = Math.min(1, this.charge + dtMs / cooldownMs);
     this.drawRing();
     this.showWear();
+    this.breathe();
     // Anticipation: the door starts glowing as the litter gets ready.
     this.doorGlow.alpha = Math.max(0, (this.charge - 0.75) * 2.4) * (0.75 + Math.sin(this.scene.time.now / 60) * 0.25);
     if (this.charge >= 1 && canRelease) {
@@ -217,13 +218,31 @@ export class Kennel extends Phaser.GameObjects.Container {
     return false;
   }
 
+  /**
+   * Alive while it waits: a slow, soft swell, and as the litter gets ready it bulges and
+   * rattles more and more, as if the dogs inside can't wait to get out.
+   */
+  private breathe(): void {
+    if (this.collapsing) return;
+    const parts = [this.house, this.worn1, this.worn2];
+    if (this.scene.tweens.isTweening(this.house)) return;
+    const now = this.scene.time.now / 1000;
+    const eager = Math.max(0, (this.charge - 0.7) / 0.3) ** 2;
+    const swell = Math.sin(now * 2.2 + this.slot) * 0.012 + eager * (0.03 + Math.sin(now * 19) * 0.025);
+    const rattle = eager * (Math.sin(now * 31) * 0.6 + Math.sin(now * 47) * 0.4) * 0.03;
+    for (const p of parts) {
+      p.setScale(artScale(1 - swell * 0.6), artScale(1 + swell));
+      p.rotation = this.tilt + rattle;
+    }
+  }
+
   /** The squash-and-stretch kick when dogs burst out. */
   playRelease(): void {
     if (this.collapsing) return;
     const parts = [this.house, this.worn1, this.worn2];
     this.scene.tweens.killTweensOf(parts);
-    for (const p of parts) p.setScale(artScale(1.12), artScale(0.86));
-    this.scene.tweens.add({ targets: parts, scaleX: artScale(), scaleY: artScale(), duration: 380, ease: 'Elastic.easeOut' });
+    for (const p of parts) p.setScale(artScale(1.16), artScale(0.82)).setRotation(this.tilt);
+    this.scene.tweens.add({ targets: parts, scaleX: artScale(), scaleY: artScale(), duration: 520, ease: 'Elastic.easeOut', easeParams: [1.2, 0.35] });
     this.doorGlow.setAlpha(1).setScale(1.4);
     this.scene.tweens.add({ targets: this.doorGlow, alpha: 0, scale: 0.8, duration: 300 });
   }
@@ -234,7 +253,18 @@ export class Kennel extends Phaser.GameObjects.Container {
     for (const p of parts) p.y = -500;
     this.setAlpha(0);
     this.scene.tweens.add({ targets: this, alpha: 1, duration: 150 });
-    this.scene.tweens.add({ targets: parts, y: 0, duration: 520, ease: 'Bounce.easeOut', onComplete: onLand });
+    this.scene.tweens.add({
+      targets: parts,
+      y: 0,
+      duration: 420,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        // Thud: squash flat, then spring back up.
+        for (const p of parts) p.setScale(artScale(1.25), artScale(0.7));
+        this.scene.tweens.add({ targets: parts, scaleX: artScale(), scaleY: artScale(), duration: 600, ease: 'Elastic.easeOut', easeParams: [1.1, 0.4] });
+        onLand();
+      },
+    });
   }
 
   /** A cooldown bar under the house that turns gold when the litter is ready. */
