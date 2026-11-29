@@ -16,5 +16,7 @@ new Phaser.Game({
     height: GAME_HEIGHT,
   },
   render: { antialias: true, maxTextures: DEBUG.maxTextures },
+  // All sound is synthesized by our own engine (src/audio/Sfx.ts).
+  audio: { noAudio: true },
   scene: [BootScene, BattleScene, UIScene],
 });

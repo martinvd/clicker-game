@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FX } from '../art/fxArt';
+import { sfx } from '../audio/Sfx';
 import { GAME_HEIGHT, GAME_WIDTH, PANEL_TOP } from '../config/layout';
 import { UPGRADES } from '../config/upgrades';
 import type { GameState } from '../core/GameState';
@@ -61,10 +62,12 @@ export class UpgradePanel {
   private tryBuy(card: UpgradeCard): void {
     if (this.state.buy(card.def.id)) {
       card.playPurchased();
+      sfx.purchase();
       this.burst.setParticleTint([card.def.color, 0xffffff]);
       this.burst.explode(22, card.x, card.y);
     } else if (!this.state.isMaxed(card.def.id)) {
       card.playDenied();
+      sfx.deny();
     }
   }
 

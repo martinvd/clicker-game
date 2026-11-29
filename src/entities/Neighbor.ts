@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { artScale } from '../art/canvas';
+import { sfx } from '../audio/Sfx';
 import { FX } from '../art/fxArt';
 import { createNeighborTextures, destroyNeighborTextures, HOSE_NOZZLE_KEY, NEIGHBOR_PARTS, neighborKey, projectileKey } from '../art/neighborArt';
 import { YARD } from '../art/yardArt';
@@ -82,6 +83,9 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private throwTimer: number;
   private slamTimer: number;
   private actionT = 0;
+  /** Sound cues already played for the current action. */
+  private swooshed = false;
+  private hoseOn = false;
   private released = false;
   private flashMs = 0;
   private yellMs = 0;
@@ -222,6 +226,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       ease: 'Back.easeOut',
       onComplete: () => {
         this.yellMs = 900;
+        sfx.riseBoom(this.x);
         ctx.fx.shockwave(this.x, this.y, 0xff3d3d);
         this.scene.cameras.main.shake(380, 0.012);
         this.mode = 'idle';
@@ -229,6 +234,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       },
     });
     ctx.fx.dust(this.x, this.y, 20);
+    sfx.rise(this.x);
   }
 
   takeDamage(amount: number): boolean {
@@ -240,7 +246,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.flashMs = 45;
     }
     this.squash = Math.min(1, this.squash + 0.25);
-    if (Math.random() < 0.04) this.yellMs = 350;
+    if (Math.random() < 0.04) {
+      this.yellMs = 350;
+      sfx.hurt(this.x);
+    }
     return this.hp <= 0;
   }
 
@@ -272,6 +281,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
         ctx.fx.sparkle(this.x + Phaser.Math.Between(-90, 90), this.y - Phaser.Math.Between(40, 300) * this.scaleY, 0xffe066, 4);
       },
     });
+    this.scene.time.delayedCall(380, () => sfx.bodyFall(this.x));
     this.scene.tweens.add({
       targets: this.rig,
       angle: 78,
@@ -280,6 +290,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
       ease: 'Bounce.easeOut',
     });
     this.scene.time.delayedCall(950, () => {
+      sfx.explosion(this.x, 1);
+      sfx.bones();
       ctx.fx.explosion(this.x + 40, this.y - 90, 1.4);
       ctx.fx.confetti(this.x, this.y - 150, 120);
       this.scene.tweens.add({
@@ -351,6 +363,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.mode = 'grilling';
       this.actionT = 0;
       this.released = false;
+      this.swooshed = false;
       this.grillFlared = false;
       this.grillHealed = 0;
       return;
@@ -358,8 +371,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const near = ctx.dogs.filter((d) => d.alive && Math.hypot(d.x - this.x, d.y - this.y) < this.stats.roarRadius).length;
     if (this.roarTimer <= 0 && near >= 2) {
       this.mode = 'roaring';
+      sfx.inhale(this.x);
       this.actionT = 0;
       this.released = false;
+      this.swooshed = false;
       this.roarTimer = this.stats.roarIntervalMs;
       return;
     }
@@ -389,6 +404,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.mode = 'throwing';
       this.actionT = 0;
       this.released = false;
+      this.swooshed = false;
       this.throwTimer = this.stats.throwIntervalMs;
       this.held.setVisible(true);
     }
@@ -403,6 +419,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.yellMs = this.stats.rageDurationMs;
     this.scene.cameras.main.shake(400, 0.014);
     this.scene.cameras.main.flash(160, 255, 40, 40);
+    sfx.rageStart(this.x);
     ctx.fx.shockwave(this.x, this.y, 0xff1a1a);
     ctx.fx.flameBurst(this.x, this.centerY, 30);
     ctx.state.events.emit('banner', { title: 'WOEDE!!!', subtitle: `${this.stats.name} ontploft`, color: 0xff2a2a });
@@ -427,6 +444,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.shoutTimer = 650;
       const shout = SHOUTS[Math.floor(Math.random() * SHOUTS.length)];
       ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 300 * this.scaleY, shout, '#ff3030', 30, true);
+      sfx.shout(this.x);
     }
 
     this.swingTimer -= dtMs;
@@ -435,6 +453,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       const reachX = this.x - 300 * this.scaleX;
       const hitX = this.x - Phaser.Math.Between(120, 220) * this.scaleX;
       const hitY = this.y - Phaser.Math.Between(20, 120);
+      sfx.rageHit(hitX);
       ctx.fx.ring(hitX, hitY, 0xff3d1a, 0.2, 1.6, 260);
       ctx.fx.sparkle(hitX, hitY, 0xffb02e, 6);
       ctx.fx.dust(hitX, this.y, 6);
@@ -487,6 +506,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.released = true;
       const mx = this.x + RIG.mouth.x * this.scaleX;
       const my = this.y + RIG.mouth.y * this.scaleY;
+      sfx.roar(this.x);
       ctx.fx.roarBlast(mx, my, this.stats.roarRadius);
       ctx.fx.ring(this.x - 60, this.y, 0xfff0c0, 0.3, (this.stats.roarRadius / 64) * 1.1, 700, 0.3);
       ctx.fx.dust(this.x - 120, this.y, 14);
@@ -495,6 +515,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       for (const dog of ctx.dogs) {
         if (!dog.alive || Math.hypot(dog.x - this.x, dog.y - this.y) > this.stats.roarRadius) continue;
         dog.stun(this.stats.roarStunMs);
+        sfx.whimper(dog.x);
         ctx.fx.sparkle(dog.x, dog.y - 60, 0xffe066, 3);
       }
     }
@@ -517,6 +538,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.hoseTube.setVisible(true);
     this.yellMs = 400;
     ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 330 * this.scaleY, 'KOUD WATER!', '#9fdcff', 32, true);
+    sfx.shout(this.x);
   }
 
   /** Brandslang: aim at a dog and sweep a jet of water over that part of the lawn. */
@@ -546,7 +568,12 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
     this.stream.clear();
     this.stream.setVisible(spraying);
-    if (spraying) this.sprayWater(dtMs, ctx);
+    if (spraying) {
+      if (!this.hoseOn) sfx.hoseStart(this.x);
+      sfx.hose(this.x - 150);
+      this.sprayWater(dtMs, ctx);
+    }
+    this.hoseOn = spraying;
 
     if (this.hoseMs >= sprayEnd + HOSE_RECOVER_MS) {
       this.endHose();
@@ -698,6 +725,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
           this.scene.tweens.add({ targets: this, alpha: 0, duration: 220 });
           if (!this.tripReturning) {
             ctx.yard.rattleShed(1300);
+            sfx.grunt(door.x);
             if (Math.random() < this.stats.shedCatChance) ctx.releaseCat(door.x - 20, door.y, this.stats.maxHp * this.stats.shedCatHpFrac);
           }
         } else {
@@ -722,6 +750,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
         this.batAttacksLeft = this.stats.batAttacks;
         this.batAttackTimer = 500;
         ctx.fx.floatText(door.x - 40, door.y - 300 * this.stats.scale, `HAHA, MIJN ${this.weapon.name}!`, '#ffb02e', 28, true);
+        sfx.laugh(door.x);
         this.yellMs = 700;
       }
       this.scene.tweens.add({ targets: this, alpha: 1, duration: 200 });
@@ -749,8 +778,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.mode = 'batting';
     this.actionT = 0;
     this.released = false;
+    this.swooshed = false;
     this.whirlTick = 0;
     this.smearFrom = this.armFront.rotation;
+    if (this.batMove !== 'whirl') sfx.grunt(this.x);
     if (this.batMove === 'whirl') ctx.fx.floatText(this.x - 60, this.y - 360 * this.stats.scale, 'WOEOESJ!', '#ffe066', 30, true);
   }
 
@@ -786,6 +817,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.legs[0].rotation = -0.25 * (1 - k);
     }
     this.armFront.rotation = a;
+    if (t >= WIND && !this.swooshed) {
+      this.swooshed = true;
+      sfx.swing(this.x - 100);
+    }
     if (t >= WIND && t < HIT + 0.04) this.drawSmear(this.smearFrom, a);
     else this.stream.clear().setVisible(false);
     this.smearFrom = a;
@@ -802,6 +837,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
         ctx.fx.biteImpact(dog.x + 10, dog.y - 40, true, false);
       }
       if (hit) {
+        sfx.batHit(this.x - reach * 0.6, 3);
         ctx.fx.floatText(this.x - reach * 0.6, this.y - 220, 'BONK!', '#ffffff', 40, true);
         this.scene.cameras.main.shake(200, 0.011);
       } else {
@@ -824,6 +860,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
     } else if (t < DOWN) {
       const k = Phaser.Math.Easing.Cubic.In((t - UP) / (DOWN - UP));
       const a = -2.95 + 3.75 * k;
+      if (!this.swooshed) {
+        this.swooshed = true;
+        sfx.swing(this.x - 100);
+      }
       this.drawSmear(this.armFront.rotation, a);
       this.armFront.rotation = a;
       this.armBack.rotation = 2.95 - 2.2 * k;
@@ -843,6 +883,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       const tip = this.handWorld(RIG.hand + 150);
       const ix = tip.x;
       const iy = this.y;
+      sfx.groundSlam(ix);
       ctx.fx.shockwave(ix, iy, 0xffd23f);
       ctx.fx.ring(ix, iy, 0xffffff, 0.2, 3.4, 420, 0.3);
       ctx.fx.dust(ix, iy, 24);
@@ -869,6 +910,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.legs[1].rotation = -Math.sin(spin * 2) * 0.25 * k;
     this.yellMs = Math.max(this.yellMs, 60);
     if (Math.random() < dtMs / 50) ctx.fx.dust(this.x + Phaser.Math.Between(-120, 120), this.y, 1);
+    if (t < 0.95) sfx.whirlwind(this.x);
 
     this.whirlTick -= dtMs;
     if (t > 0.1 && t < 0.92 && this.whirlTick <= 0) {
@@ -878,6 +920,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       for (const dog of ctx.dogs) {
         if (!dog.alive || Math.abs(dog.x - this.x) > reach || Math.abs(dog.y - this.y) > 120) continue;
         dog.takeDamage(this.stats.batWhirlDamage, ctx, 480 + Math.random() * 160, 0.9);
+        sfx.whirlHit(dog.x);
         ctx.fx.biteImpact(dog.x + 10, dog.y - 40, false, false);
       }
     }
@@ -927,6 +970,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const door = ctx.kennelDoorNear(thief.y);
     thief.runHome(door.x, door.y, bat);
     bat.setRotation(-1.45);
+    sfx.disarm(thief.x);
+    sfx.shout(this.x);
     ctx.fx.floatText(thief.x, thief.y - 90, 'GEJAT!', '#ffe066', 32, true);
     ctx.fx.floatText(this.x - 110 * this.stats.scale, this.y - 330 * this.stats.scale, `MIJN ${this.weapon.name}!!`, '#ff4040', 30, true);
     ctx.fx.sparkle(thief.x, thief.y - 40, 0xffe066, 10);
@@ -943,10 +988,13 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const healed = Math.min(amount, this.stats.maxHp - this.hp);
     this.hp += healed;
     ctx.state.events.emit('neighbor:damaged', { hp: this.hp, maxHp: this.stats.maxHp, amount: 0, crit: false });
+    if (showFx) sfx.heal(this.x);
     if (showFx) ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(amount)));
   }
   /** Start healing `amount` over the next few seconds (stacks with what is still running). */
   private healOverTime(amount: number, ctx: BattleContext): void {
+    sfx.gulp(this.x);
+    sfx.heal(this.x);
     ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(amount)));
     this.hotPool += amount;
     this.hotRate = this.hotPool / HEAL_OVER_TIME_MS;
@@ -971,6 +1019,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (!this.alive || this.kit) return;
     const img = this.scene.add.image(x, y, YARD.kit).setScale(artScale(0.9)).setDepth(1800);
     this.kit = { img, from: new Phaser.Math.Vector2(x, y), t: 0 };
+    sfx.whoosh(x, 0.45, 0.35, 400, 1200);
   }
 
   /** The kit flies into his hand; he catches it and is healed on the spot. */
@@ -985,6 +1034,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     kit.img.rotation = k * Math.PI * 3;
     if (k < 1) return;
     this.kit = null;
+    sfx.catch(hand.x);
     ctx.fx.sparkle(hand.x, hand.y, 0xffffff, 8);
     kit.img.destroy();
     this.heal(this.stats.maxHp * this.stats.wifeHealFrac, ctx);
@@ -1003,12 +1053,14 @@ export class Neighbor extends Phaser.GameObjects.Container {
   /** Barbecue: grab a sausage off the grill and eat it. */
   private updateGrill(dtMs: number, ctx: BattleContext): void {
     const t = (this.actionT += dtMs / GRILL_MS);
+    if (t < 0.92) sfx.grill(ctx.yard.bbqGrill.x);
     const TURN = 0.18, LIFT = 0.32, EAT_END = 0.92;
     /** Arm angle that brings the (shortened) arm's fist up to his mouth. */
     const EAT_ARM = 2.6;
     if (!this.grillFlared && t >= 0.08) {
       this.grillFlared = true;
       ctx.yard.flareGrill();
+      sfx.flare(ctx.yard.bbqGrill.x);
       ctx.fx.floatText(ctx.yard.bbqGrill.x, ctx.yard.bbqGrill.y - 60, 'SSSSSS...', '#ffb02e', 22);
     }
     if (t < TURN) {
@@ -1028,6 +1080,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.armFront.rotation = EAT_ARM + Math.sin(this.time * 18) * 0.06;
       this.armFront.scaleY = artScale(0.5);
       this.yellMs = Math.sin(this.time * 18) > 0 ? 40 : 0;
+      sfx.munch(this.x);
       const share = dtMs / GRILL_MS / (EAT_END - LIFT);
       const portion = this.stats.maxHp * this.stats.bbqHealFrac * share;
       this.grillHealed += portion;
@@ -1068,6 +1121,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (thief) {
       this.yellMs = 800;
       ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 330 * this.scaleY, 'MIJN PIZZA!!', '#ff4040', 28, true);
+      sfx.shout(this.x);
       // Mid-bite he drops what he is doing and stamps straight away; mid-stamp, that stamp is the answer.
       if (this.mode === 'pizza') {
         this.showPizzaHeal(ctx);
@@ -1125,6 +1179,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.armFront.rotation = EAT_ARM + Math.sin(this.time * 18) * 0.06;
       this.armFront.scaleY = artScale(0.5);
       this.yellMs = Math.sin(this.time * 18) > 0 ? 40 : 0;
+      sfx.munch(this.x);
       const share = dtMs / PIZZA_EAT_MS / (EAT_END - LIFT);
       const portion = this.stats.maxHp * this.stats.pizzaSliceHealFrac * share;
       this.pizzaHealed += portion;
@@ -1163,6 +1218,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.mode = 'slamming';
     this.actionT = 0;
     this.released = false;
+    this.swooshed = false;
     this.slamTimer = this.stats.slamIntervalMs;
   }
 
@@ -1281,9 +1337,14 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.armFront.rotation = t > 0.25 && t < 0.65 ? -2.6 : 0;
     this.armBack.rotation = t > 0.25 && t < 0.65 ? 2.4 : 0;
     this.yellMs = Math.max(this.yellMs, t > 0.25 ? 100 : 0);
+    if (t > 0.25 && !this.swooshed) {
+      this.swooshed = true;
+      sfx.grunt(this.x);
+    }
 
     if (!this.released && t >= 0.65) {
       this.released = true;
+      sfx.stomp(this.x - 80);
       ctx.fx.shockwave(this.x - 80, this.y, this.look.outfit >= 5 ? 0xff6a00 : 0xffd23f);
       this.scene.cameras.main.shake(260, 0.01);
       for (const dog of ctx.dogs) {

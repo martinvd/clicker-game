@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { artScale } from '../art/canvas';
+import { sfx } from '../audio/Sfx';
 import { bodySize, DOG_PARTS, dogKey } from '../art/dogArt';
 import { FX } from '../art/fxArt';
 import type { DogBreed } from '../config/breeds';
@@ -139,6 +140,7 @@ export class Dog extends Phaser.GameObjects.Container {
     this.hp -= amount;
     this.flashMs = 90;
     if (knockback > 0) {
+      if (this.hp > 0) sfx.yelp(this.x, this.breed.tier);
       this.hop.vy = (-320 - Math.random() * 120) * lift;
       this.hop.vx = -knockback;
       // Knocked out of a bite: drop it, so the dog doesn't slide back frozen mid-lunge and land it later.
@@ -282,6 +284,7 @@ export class Dog extends Phaser.GameObjects.Container {
       this.hp -= amount;
       if (this.flashMs <= 0) this.flashMs = 40;
     }
+    if (pushSpeed > 0 && Math.random() < 0.02) sfx.whimper(this.x);
     this.hop.vx = Math.min(this.hop.vx, -pushSpeed);
     this.biteT = -1;
     if (this.mode === 'attacking') this.mode = 'running';
@@ -428,6 +431,7 @@ export class Dog extends Phaser.GameObjects.Container {
     const stats = ctx.state.stats;
     if (!this.chasing) {
       this.chasing = true;
+      if (Math.random() < 0.4) sfx.bark(this.x, this.breed.tier, true);
       this.biteT = -1;
       this.attackTimer = Math.random() * 300;
     }
@@ -473,6 +477,7 @@ export class Dog extends Phaser.GameObjects.Container {
       if (!this.bitLanded && this.biteT >= 0.5) {
         this.bitLanded = true;
         const { dmg, crit } = this.rollBite(ctx, frenzy);
+        if (ctx.neighbor?.targetable) sfx.bite(this.mouthX, crit, this.breed.tier);
         ctx.damageNeighbor(dmg, crit, this.mouthX + 10, this.mouthY + Phaser.Math.Between(-12, 12));
       }
       if (this.biteT >= 1) this.biteT = -1;
@@ -488,6 +493,8 @@ export class Dog extends Phaser.GameObjects.Container {
       this.attackTimer += this.breed.attackIntervalMs;
       this.biteT = 0;
       this.bitLanded = false;
+      if (Math.random() < 0.06) sfx.bark(this.x, this.breed.tier);
+      else if (Math.random() < 0.03) sfx.growl(this.x, this.breed.tier, 0.5);
     }
   }
 
@@ -580,6 +587,7 @@ export class Dog extends Phaser.GameObjects.Container {
 
   private die(ctx: BattleContext): void {
     this.mode = 'dying';
+    sfx.dogDown(this.x, this.breed.tier);
     this.dropCarried();
     this.lure = null;
     this.chasing = false;

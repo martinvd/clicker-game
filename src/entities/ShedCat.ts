@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { sfx } from '../audio/Sfx';
 import { artScale } from '../art/canvas';
 import { YARD } from '../art/yardArt';
 import { LAWN } from '../config/layout';
@@ -68,6 +69,7 @@ export class ShedCat {
     if (!this.catchable) return;
     this.hp -= amount;
     this.flashMs = 80;
+    sfx.bite(x, crit, 2);
     ctx.fx.biteImpact(x, y, crit, ctx.frenzyActive);
     ctx.fx.damageNumber(x, y - 20, amount, crit);
     if (this.hp <= 0) this.flee(ctx);
@@ -80,6 +82,7 @@ export class ShedCat {
     this.state = 'fleeing';
     this.body.setTexture(YARD.catRun1).setFlipX(true).clearTint();
     ctx.fx.floatText(this.x, this.y - 110, 'MIAAAUW!', '#ffb02e', 32, true);
+    sfx.catYowl(this.x);
     ctx.fx.dust(this.x, this.y, 10);
     for (const r of [this.hpFill, this.hpTrail]) r.setVisible(false);
     this.scene.tweens.add({
@@ -116,6 +119,7 @@ export class ShedCat {
         this.body.setTexture(YARD.catHiss);
         this.body.y = 0;
         ctx.fx.floatText(r.x, r.y - 110, 'KSSSSHH!', '#ffffff', 30, true);
+        sfx.catHiss(r.x);
       }
     } else {
       // Cornered: hissing and shaking, with a quick dodge now and then.
@@ -146,6 +150,7 @@ export class ShedCat {
         this.wordMs -= dtMs;
         if (this.wordMs <= 0) {
           this.wordMs = Phaser.Math.Between(700, 1200);
+          sfx.catFight(r.x);
           ctx.fx.floatText(r.x + Phaser.Math.Between(-40, 40), r.y - 100, FIGHT_WORDS[Phaser.Math.Between(0, FIGHT_WORDS.length - 1)], '#ffffff', 22);
         }
       }
