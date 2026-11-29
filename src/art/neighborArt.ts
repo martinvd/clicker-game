@@ -9,11 +9,22 @@ import { ellipse, linear, makeTexture, outlined, poly, radial, seeded, shade } f
 export const NEIGHBOR_PARTS = {
   torso: { w: 200, h: 180, ox: 100, oy: 172 },
   head: { w: 160, h: 170, ox: 80, oy: 160 },
-  arm: { w: 64, h: 156, ox: 32, oy: 16 },
-  leg: { w: 60, h: 132, ox: 30, oy: 6 },
+  /** Upper arm, hanging from the shoulder; the elbow sits ELBOW below it. */
+  arm: { w: 64, h: 80, ox: 32, oy: 16 },
+  /** Forearm and fist, hanging from the elbow. Drawn in the same coordinates as the upper arm, shifted up by FOREARM_TOP. */
+  forearm: { w: 64, h: 112, ox: 32, oy: 18 },
+  /** Thigh from the hip; the knee sits KNEE below it. */
+  leg: { w: 60, h: 76, ox: 30, oy: 6 },
+  /** Shin and shoe, hanging from the knee. */
+  shin: { w: 60, h: 92, ox: 30, oy: 18 },
 } as const;
 
-export type NeighborPart = 'torso' | 'head' | 'headYell' | 'headScream' | 'arm' | 'leg';
+/** Joint distances in logical pixels: shoulder to elbow, and hip to knee. */
+export const NEIGHBOR_JOINTS = { elbow: 46, knee: 52 } as const;
+const FOREARM_TOP = 44;
+const SHIN_TOP = 40;
+
+export type NeighborPart = 'torso' | 'head' | 'headYell' | 'headScream' | 'arm' | 'forearm' | 'leg' | 'shin';
 export const neighborKey = (level: number, part: NeighborPart) => `neighbor-${level}-${part}`;
 export const projectileKey = (kind: ProjectileKind) => `proj-${kind}`;
 /** The fire hose nozzle he grabs for his spray attack. Points down (+y) so it lines up with his arm. */
@@ -46,12 +57,20 @@ export function createNeighborTextures(scene: Phaser.Scene, level: number, look:
   makeTexture(scene, neighborKey(level, 'head'), P.head.w, P.head.h, (c) => drawHead(c, look, false, level));
   makeTexture(scene, neighborKey(level, 'headYell'), P.head.w, P.head.h, (c) => drawHead(c, look, true, level));
   makeTexture(scene, neighborKey(level, 'headScream'), P.head.w, P.head.h, (c) => drawHead(c, look, true, level, true));
-  makeTexture(scene, neighborKey(level, 'arm'), P.arm.w, P.arm.h, (c) => drawArm(c, look, o));
-  makeTexture(scene, neighborKey(level, 'leg'), P.leg.w, P.leg.h, (c) => drawLeg(c, look, o));
+  makeTexture(scene, neighborKey(level, 'arm'), P.arm.w, P.arm.h, (c) => drawArm(c, look, o, 'upper'));
+  makeTexture(scene, neighborKey(level, 'forearm'), P.forearm.w, P.forearm.h, (c) => {
+    c.translate(0, -FOREARM_TOP);
+    drawArm(c, look, o, 'lower');
+  });
+  makeTexture(scene, neighborKey(level, 'leg'), P.leg.w, P.leg.h, (c) => drawLeg(c, look, o, 'upper'));
+  makeTexture(scene, neighborKey(level, 'shin'), P.shin.w, P.shin.h, (c) => {
+    c.translate(0, -SHIN_TOP);
+    drawLeg(c, look, o, 'lower');
+  });
 }
 
 export function destroyNeighborTextures(scene: Phaser.Scene, level: number): void {
-  for (const part of ['torso', 'head', 'headYell', 'headScream', 'arm', 'leg'] as const) {
+  for (const part of ['torso', 'head', 'headYell', 'headScream', 'arm', 'forearm', 'leg', 'shin'] as const) {
     const key = neighborKey(level, part);
     if (scene.textures.exists(key)) scene.textures.remove(key);
   }
@@ -546,27 +565,38 @@ function drawHair(c: CanvasRenderingContext2D, L: NeighborLook, cx: number, cy: 
   c.restore();
 }
 
-function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) {
+/**
+ * The arm in two pieces, so it can bend at the elbow: 'upper' is the rounded upper arm with the
+ * sleeve, 'lower' the forearm and fist. Both share one coordinate system (shoulder at y=16).
+ */
+function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors, part: 'upper' | 'lower') {
   const x = 32;
+  const upper = part === 'upper';
   const bare = L.outfit === 1 || L.outfit === 3;
   const sleeve = bare ? L.skin : o.main;
   const armor = L.outfit === 4;
-  outlined(c, [
-    () => {
+  outlined(c, upper
+    ? [() => {
       c.beginPath();
       c.roundRect(x - 20, 4, 40, 70, 18);
-    },
-    () => {
-      c.beginPath();
-      c.roundRect(x - 16, 56, 32, 70, 14);
-    },
-    () => ellipse(c, x, 132, 19, 18),
-  ], L.skin, OUTLINE, 3);
-  // Sleeve.
-  c.fillStyle = linear(c, x - 20, 0, x + 20, 0, [[0, shade(sleeve, 1.1)], [1, shade(sleeve, 0.8)]]);
-  c.beginPath();
-  c.roundRect(x - 20, 4, 40, bare ? 0 : L.outfit === 2 ? 84 : 66, 18);
-  c.fill();
+    }]
+    : [
+      () => {
+        c.beginPath();
+        c.roundRect(x - 16, 48, 32, 78, 14);
+      },
+      () => ellipse(c, x, 132, 19, 18),
+    ], L.skin, OUTLINE, 3);
+  // Sleeve and stripes, painted only onto this piece.
+  c.save();
+  c.globalCompositeOperation = 'source-atop';
+  const sleeveEnd = bare ? 0 : L.outfit === 2 ? 84 : 66;
+  if (sleeveEnd > 0) {
+    c.fillStyle = linear(c, x - 20, 0, x + 20, 0, [[0, shade(sleeve, 1.1)], [1, shade(sleeve, 0.8)]]);
+    c.beginPath();
+    c.roundRect(x - 20, upper ? 4 : 40, 40, upper ? sleeveEnd - 4 : sleeveEnd - 40, upper ? 18 : 4);
+    c.fill();
+  }
   if (L.outfit === 2) {
     c.strokeStyle = 'rgba(0,0,0,0.3)';
     c.lineWidth = 5;
@@ -577,7 +607,20 @@ function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) 
       c.stroke();
     }
   }
-  if (armor) {
+  // Arm hair.
+  if (bare && !upper) {
+    c.strokeStyle = 'rgba(70,40,30,0.5)';
+    c.lineWidth = 1.2;
+    for (let i = 0; i < 18; i++) {
+      const y = 70 + (i % 9) * 6, xx = x - 10 + Math.floor(i / 9) * 12;
+      c.beginPath();
+      c.moveTo(xx, y);
+      c.lineTo(xx + 3, y + 3);
+      c.stroke();
+    }
+  }
+  c.restore();
+  if (armor && upper) {
     c.fillStyle = linear(c, x - 20, 0, x + 20, 0, [[0, '#6b737b'], [0.5, '#d4d8dc'], [1, '#50575e']]);
     c.beginPath();
     c.roundRect(x - 26, 0, 52, 40, 20);
@@ -589,22 +632,16 @@ function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) 
     for (let i = 0; i < 3; i++) {
       poly(c, [[x - 16 + i * 14, 4], [x - 12 + i * 14, -12 + 12], [x - 8 + i * 14, 4]]);
     }
+  }
+  if (upper) return;
+  if (armor) {
+    c.fillStyle = linear(c, x - 20, 0, x + 20, 0, [[0, '#6b737b'], [0.5, '#d4d8dc'], [1, '#50575e']]);
     c.beginPath();
     c.roundRect(x - 17, 92, 34, 30, 6);
     c.fill();
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 2;
     c.stroke();
-  }
-  // Arm hair.
-  if (bare) {
-    c.strokeStyle = 'rgba(70,40,30,0.5)';
-    c.lineWidth = 1.2;
-    for (let i = 0; i < 18; i++) {
-      const y = 70 + (i % 9) * 6, xx = x - 10 + Math.floor(i / 9) * 12;
-      c.beginPath();
-      c.moveTo(xx, y);
-      c.lineTo(xx + 3, y + 3);
-      c.stroke();
-    }
   }
   // Knuckles.
   c.strokeStyle = shade(L.skin, 0.6);
@@ -617,13 +654,18 @@ function drawArm(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) 
   }
 }
 
-function drawLeg(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) {
+/** The leg in two pieces, so it can bend at the knee: 'upper' is the thigh, 'lower' the shin and shoe (hip at y=6). */
+function drawLeg(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors, part: 'upper' | 'lower') {
   const x = 30;
+  const upper = part === 'upper';
   const pants = linear(c, x - 20, 0, x + 20, 0, [[0, shade(o.pants, 1.1)], [1, o.pantsDark]]);
   outlined(c, [() => {
     c.beginPath();
-    c.roundRect(x - 21, 0, 42, 108, 14);
+    if (upper) c.roundRect(x - 21, 0, 42, 70, 16);
+    else c.roundRect(x - 20, 44, 40, 64, 16);
   }], pants, OUTLINE, 3);
+  c.save();
+  c.globalCompositeOperation = 'source-atop';
   if (L.outfit === 0) {
     c.strokeStyle = 'rgba(255,255,255,0.4)';
     c.lineWidth = 4;
@@ -636,22 +678,19 @@ function drawLeg(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors) 
   }
   if (L.outfit === 5) {
     // Checked chef's trousers.
-    c.save();
-    c.beginPath();
-    c.roundRect(x - 21, 0, 42, 108, 14);
-    c.clip();
     c.fillStyle = 'rgba(255,255,255,0.55)';
     for (let y = 0; y < 108; y += 8) {
       for (let xx = x - 21 + ((y / 8) % 2) * 6; xx < x + 21; xx += 12) c.fillRect(xx, y, 6, 4);
     }
-    c.restore();
   }
-  if (L.outfit === 2) {
+  if (L.outfit === 2 && !upper) {
     // Ripped knee.
     c.fillStyle = L.skin;
     poly(c, [[x - 12, 56], [x - 2, 50], [x + 10, 58], [x + 4, 66], [x - 8, 64]]);
     c.fill();
   }
+  c.restore();
+  if (upper) return;
   // Shoe: fluffy slippers for the early neighbors, boots later.
   if (L.outfit <= 1) {
     outlined(c, [() => ellipse(c, x - 8, 118, 28, 12)], o.shoe, OUTLINE, 2.5);

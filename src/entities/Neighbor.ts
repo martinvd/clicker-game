@@ -2,14 +2,14 @@ import Phaser from 'phaser';
 import { artScale } from '../art/canvas';
 import { sfx } from '../audio/Sfx';
 import { FX } from '../art/fxArt';
-import { createNeighborTextures, destroyNeighborTextures, HOSE_NOZZLE_KEY, NEIGHBOR_PARTS, neighborKey, projectileKey } from '../art/neighborArt';
+import { createNeighborTextures, destroyNeighborTextures, HOSE_NOZZLE_KEY, NEIGHBOR_JOINTS, NEIGHBOR_PARTS, neighborKey, projectileKey } from '../art/neighborArt';
 import { YARD } from '../art/yardArt';
 import { MELEE_LINE_X } from '../config/layout';
 import { neighborLook, neighborStats, type NeighborLook, type NeighborStats } from '../config/neighbor';
 import type { BattleContext } from '../systems/BattleContext';
 import type { Dog } from './Dog';
 import { PizzaDelivery } from './PizzaDelivery';
-import { moveToward, PoseBlender, Spring, wobble } from '../fx/motion';
+import { moveToward, PoseBlender, Spring, wobble, wrapAngle } from '../fx/motion';
 
 type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'grilling' | 'pizza' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
 
@@ -77,6 +77,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private readonly armFront: Phaser.GameObjects.Image;
   private readonly armBack: Phaser.GameObjects.Image;
   private readonly legs: Phaser.GameObjects.Image[];
+  /** Forearms (front, back) and shins (front, back): they hang from the elbows and knees and trail behind the limbs. */
+  private readonly forearms: Phaser.GameObjects.Image[];
+  private readonly shins: Phaser.GameObjects.Image[];
+  private readonly joints = [0, 1, 2, 3].map(() => ({ angle: 0, vel: 0 }));
   private readonly parts: Phaser.GameObjects.Image[];
   private readonly held: Phaser.GameObjects.Image;
   private readonly rageGlow: Phaser.GameObjects.Image;
@@ -178,18 +182,24 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const shadow = scene.add.ellipse(0, 0, 220, 34, 0x000000, 0.35);
     this.rageGlow = scene.add.image(0, -170, FX.glow).setBlendMode(Phaser.BlendModes.ADD).setScale(4.2, 5).setTint(this.look.outfit >= 5 ? 0xff4a00 : 0xff2050).setAlpha(0.12 + this.look.rage * 0.3);
     this.armBack = img('arm', RIG.shoulderBack.x, RIG.shoulderBack.y, P.arm).setTint(0xb0a0a0);
+    const forearmBack = img('forearm', RIG.shoulderBack.x, RIG.shoulderBack.y + NEIGHBOR_JOINTS.elbow, P.forearm).setTint(0xb0a0a0);
     const legBack = img('leg', RIG.legX, RIG.hipY, P.leg).setTint(0xc8bcbc);
+    const shinBack = img('shin', RIG.legX, RIG.hipY + NEIGHBOR_JOINTS.knee, P.shin).setTint(0xc8bcbc);
     const legFront = img('leg', -RIG.legX, RIG.hipY, P.leg);
+    const shinFront = img('shin', -RIG.legX, RIG.hipY + NEIGHBOR_JOINTS.knee, P.shin);
     this.torso = img('torso', 0, RIG.hipY + 8, P.torso);
     this.head = img('head', RIG.neck.x, RIG.neck.y, P.head);
     this.armFront = img('arm', RIG.shoulderFront.x, RIG.shoulderFront.y, P.arm);
+    const forearmFront = img('forearm', RIG.shoulderFront.x, RIG.shoulderFront.y + NEIGHBOR_JOINTS.elbow, P.forearm);
+    this.forearms = [forearmFront, forearmBack];
+    this.shins = [shinFront, shinBack];
     this.held = scene.add.image(0, 0, projectileKey(this.stats.projectile)).setScale(artScale(1.1)).setVisible(false);
     this.legs = [legFront, legBack];
-    this.parts = [this.armBack, legBack, legFront, this.torso, this.head, this.armFront];
+    this.parts = [forearmBack, this.armBack, shinBack, legBack, shinFront, legFront, this.torso, this.head, forearmFront, this.armFront];
 
     this.hoseTube = scene.add.graphics().setVisible(false);
     this.stream = scene.add.graphics().setDepth(STREAM_DEPTH).setVisible(false);
-    this.rig = scene.add.container(0, 0, [this.rageGlow, this.armBack, legBack, legFront, this.hoseTube, this.torso, this.head, this.held, this.armFront]);
+    this.rig = scene.add.container(0, 0, [this.rageGlow, forearmBack, this.armBack, shinBack, legBack, shinFront, legFront, this.hoseTube, this.torso, this.head, this.held, forearmFront, this.armFront]);
     this.add([shadow, this.rig]);
     const rot = (o: Phaser.GameObjects.Components.Transform) => ({ get: () => o.rotation, set: (v: number) => (o.rotation = v), angle: true });
     const num = <K extends 'x' | 'y' | 'scaleX' | 'scaleY'>(o: Record<K, number>, k: K) => ({ get: () => o[k], set: (v: number) => (o[k] = v) });
@@ -622,7 +632,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
   /** Draw the jet from the nozzle and soak every dog inside the spray cone. */
   private sprayWater(dtMs: number, ctx: BattleContext): void {
-    const a = this.armFront.rotation;
+    const a = this.forearms[0].rotation;
     const dirX = -Math.sin(a);
     const dirY = Math.cos(a);
     const tip = this.handWorld(RIG.hand + 58);
@@ -687,9 +697,9 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
   /** The garden hose runs from his fist back to a tap behind him. */
   private drawHoseTube(): void {
-    const a = this.armFront.rotation;
-    const hx = RIG.shoulderFront.x - Math.sin(a) * (RIG.hand - 4);
-    const hy = RIG.shoulderFront.y + Math.cos(a) * (RIG.hand - 4);
+    const hand = this.handLocal(RIG.hand - 4);
+    const hx = hand.x;
+    const hy = hand.y;
     const g = this.hoseTube;
     g.clear();
     const curve = new Phaser.Curves.CubicBezier(
@@ -1435,11 +1445,82 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
   }
 
-  private handWorld(reach: number = RIG.hand): Phaser.Math.Vector2 {
+  /** A point `reach` along the front arm from the shoulder, following the bend at the elbow, in rig space. */
+  private handLocal(reach: number = RIG.hand): Phaser.Math.Vector2 {
+    const len = this.armFront.scaleY / artScale();
     const a = this.armFront.rotation;
-    const lx = RIG.shoulderFront.x - Math.sin(a) * reach;
-    const ly = RIG.shoulderFront.y + Math.cos(a) * reach;
-    return new Phaser.Math.Vector2(this.x + (this.rig.x + lx) * this.scaleX, this.y + (this.rig.y + ly) * this.scaleY);
+    const f = this.forearms[0].rotation;
+    const e = NEIGHBOR_JOINTS.elbow * len;
+    const rest = (reach - NEIGHBOR_JOINTS.elbow) * len;
+    return new Phaser.Math.Vector2(
+      RIG.shoulderFront.x - Math.sin(a) * e - Math.sin(f) * rest,
+      RIG.shoulderFront.y + Math.cos(a) * e + Math.cos(f) * rest,
+    );
+  }
+
+  private handWorld(reach: number = RIG.hand): Phaser.Math.Vector2 {
+    const p = this.handLocal(reach);
+    return new Phaser.Math.Vector2(this.x + (this.rig.x + p.x) * this.scaleX, this.y + (this.rig.y + p.y) * this.scaleY);
+  }
+
+  /**
+   * Elbows and knees: each forearm and shin chases its limb on a spring, so it drags behind a fast
+   * swing and whips through at the end of it, and it never bends the wrong way.
+   */
+  private updateJoints(dt: number): void {
+    const m = this.mode;
+    const aiming = m === 'hosing';
+    const restElbow = m === 'idle' || m === 'rising' ? 0.38 : aiming ? 0 : m === 'grilling' || m === 'pizza' ? 0.05 : m === 'batting' || this.hasBat ? 0.12 : m === 'dying' ? 0.5 : 0.25;
+    // Crouching (squashed) bends the knees; in the air they tuck.
+    const squat = Math.max(0, 1 - this.rig.scaleY) * 4.5;
+    const tuck = Phaser.Math.Clamp(-this.rig.y / 70, 0, 1) * 0.55;
+    const restKnee = -(0.06 + squat + tuck);
+    const limbs = [
+      { parent: this.armFront, child: this.forearms[0], rest: restElbow, min: -0.05, max: 2.3, k: aiming ? 900 : 360, c: aiming ? 55 : 21 },
+      { parent: this.armBack, child: this.forearms[1], rest: restElbow, min: -0.05, max: 2.3, k: 360, c: 21 },
+      { parent: this.legs[0], child: this.shins[0], rest: restKnee, min: -1.7, max: 0.04, k: 320, c: 22 },
+      { parent: this.legs[1], child: this.shins[1], rest: restKnee, min: -1.7, max: 0.04, k: 320, c: 22 },
+    ];
+    const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const h = dt / steps;
+    limbs.forEach((l, i) => {
+      const j = this.joints[i];
+      const target = l.parent.rotation + l.rest;
+      // Keep the follower within one turn of its limb, so fast spins (the rage windmill) don't unwind.
+      j.angle = target + wrapAngle(j.angle - target);
+      for (let s = 0; s < steps; s++) {
+        j.vel += (l.k * wrapAngle(target - j.angle) - l.c * j.vel) * h;
+        j.angle += j.vel * h;
+      }
+      const bend = wrapAngle(j.angle - l.parent.rotation);
+      const clamped = Phaser.Math.Clamp(bend, l.min, l.max);
+      if (clamped !== bend) {
+        j.angle = l.parent.rotation + clamped;
+        j.vel *= 0.3;
+      }
+      l.child.rotation = j.angle;
+    });
+
+    // Hang the forearms from the elbows (the eating pose shortens the front arm).
+    const lenF = this.armFront.scaleY / artScale();
+    const place = (arm: Phaser.GameObjects.Image, fore: Phaser.GameObjects.Image, len: number) => {
+      fore.setPosition(arm.x - Math.sin(arm.rotation) * NEIGHBOR_JOINTS.elbow * len, arm.y + Math.cos(arm.rotation) * NEIGHBOR_JOINTS.elbow * len);
+      fore.scaleY = artScale(len);
+    };
+    place(this.armFront, this.forearms[0], lenF);
+    place(this.armBack, this.forearms[1], 1);
+
+    // Knees: keep the standing foot on the ground by sliding both hips up under the torso.
+    const SHIN = 72;
+    const reach = (i: number) => NEIGHBOR_JOINTS.knee * Math.cos(this.legs[i].rotation) + SHIN * Math.cos(this.shins[i].rotation);
+    const full = NEIGHBOR_JOINTS.knee + SHIN;
+    const grounded = this.rig.y > -6 && this.alive;
+    const drop = grounded ? Phaser.Math.Clamp(full - Math.max(reach(0), reach(1)), 0, 40) : 0;
+    this.legs.forEach((leg, i) => {
+      leg.y = RIG.hipY - drop;
+      const shin = this.shins[i];
+      shin.setPosition(leg.x - Math.sin(leg.rotation) * NEIGHBOR_JOINTS.knee, leg.y + Math.cos(leg.rotation) * NEIGHBOR_JOINTS.knee);
+    });
   }
 
   private animate(dt: number, ctx: BattleContext, posed: boolean): void {
@@ -1513,13 +1594,14 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.flinch.reset();
     }
 
+    this.updateJoints(dt);
+
     // Hand follows the arm so the held junk sits in his fist.
     if (this.held.visible) {
-      const a = this.armFront.rotation;
-      const armLen = this.armFront.scaleY / artScale();
-      const reach = (this.mode === 'hosing' ? RIG.hand + 22 : this.hasBat ? RIG.hand - 6 : RIG.hand + 6) * armLen;
-      this.held.setPosition(RIG.shoulderFront.x - Math.sin(a) * reach, RIG.shoulderFront.y + Math.cos(a) * reach);
-      this.held.rotation = a;
+      const reach = this.mode === 'hosing' ? RIG.hand + 22 : this.hasBat ? RIG.hand - 6 : RIG.hand + 6;
+      const p = this.handLocal(reach);
+      this.held.setPosition(p.x, p.y);
+      this.held.rotation = this.forearms[0].rotation;
       if (this.mode === 'grilling') {
         // Held level, poking from his fist into his mouth.
         this.held.x += 26;
@@ -1538,8 +1620,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
         for (const p of this.parts) p.setTintMode(Phaser.TintModes.FILL).setTint(0xffffff);
       } else {
         for (const p of this.parts) p.setTintMode(Phaser.TintModes.MULTIPLY).setTint(raging ? 0xff9a8a : 0xffffff);
-        this.armBack.setTint(raging ? 0xb07070 : 0xb0a0a0);
-        this.legs[1].setTint(raging ? 0xc08888 : 0xc8bcbc);
+        for (const p of [this.armBack, this.forearms[1]]) p.setTint(raging ? 0xb07070 : 0xb0a0a0);
+        for (const p of [this.legs[1], this.shins[1]]) p.setTint(raging ? 0xc08888 : 0xc8bcbc);
       }
     }
 
