@@ -16,6 +16,7 @@ import { Neighbor } from '../entities/Neighbor';
 import { NeighborYard } from '../entities/NeighborYard';
 import { Projectile } from '../entities/Projectile';
 import { ShedCat } from '../entities/ShedCat';
+import { StreetLife } from '../entities/StreetLife';
 import { DEBUG, exposeForDev } from '../debug';
 import { Atmosphere, HOUSE_POS } from '../fx/Atmosphere';
 import { DEPTH, Effects } from '../fx/Effects';
@@ -46,6 +47,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   cat: ShedCat | null = null;
   intermission = false;
   world!: WorldClock;
+  private street!: StreetLife;
 
   private kennels: Kennel[] = [];
   private projectiles: Projectile[] = [];
@@ -80,6 +82,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
 
     this.buildBackdrop();
     this.yard = new NeighborYard(this, this.fx);
+    this.street = new StreetLife(this, this);
     this.ensureBreedTextures(this.state.levels.breed);
     for (let i = 0; i < this.state.stats.kennels; i++) this.addKennel(false);
     this.spawnNeighbor();
@@ -157,6 +160,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     for (const dog of this.dogs) dog.update(dt, this);
 
     this.yard.update(dt);
+    this.street.update(dt);
     this.neighbor?.update(dt, this);
     this.updateProjectiles(dt);
     this.world.update(realDt);
@@ -399,6 +403,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     ev.on('frenzy:start', onFrenzyStart);
     ev.on('frenzy:end', onFrenzyEnd);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.street.destroy();
       ev.off('neighbor:rage', onRage);
       ev.off('upgrade:purchased', onUpgrade);
       ev.off('frenzy:start', onFrenzyStart);

@@ -38,7 +38,7 @@ export class Dog extends Phaser.GameObjects.Container {
   private dizzyStars: Phaser.GameObjects.Image[] | null = null;
   private stunMs = 0;
   /** Lured away from the fight: run to a spot, then munch (a sausage) or shake (a stolen first-aid kit). */
-  private lure: { x: number; y: number; munchMs: number; carried: Phaser.GameObjects.Image | null; home: boolean; inside: boolean } | null = null;
+  private lure: { x: number; y: number; munchMs: number; carried: Phaser.GameObjects.Image | null; home: boolean; inside: boolean; barkAtX: number | null } | null = null;
 
   /** Piling onto the cat from his shed instead of fighting him. */
   private chasing = false;
@@ -204,7 +204,7 @@ export class Dog extends Phaser.GameObjects.Container {
       return;
     }
     this.dropCarried();
-    this.lure = { x, y, munchMs, carried, home: false, inside: false };
+    this.lure = { x, y, munchMs, carried, home: false, inside: false, barkAtX: null };
     this.biteT = -1;
     if (carried) {
       carried.setPosition(this.bodyW * 0.36 + 30, this.bodyY - 4).setRotation(0).setScale(carried.scaleX / this.scaleX);
@@ -219,6 +219,17 @@ export class Dog extends Phaser.GameObjects.Container {
   runHome(doorX: number, doorY: number, carried: Phaser.GameObjects.Image): void {
     this.lureTo(doorX, doorY, 700, carried);
     if (this.lure) this.lure.home = true;
+  }
+
+  /** Distracted by someone on the street: run to the fence at (x, y) and bark at `atX` for `ms`. */
+  barkAt(x: number, y: number, ms: number, atX: number): void {
+    this.lureTo(x, y, ms);
+    if (this.lure) this.lure.barkAtX = atX;
+  }
+
+  /** Free to be distracted: out on the lawn and not already busy with something else. */
+  get distractible(): boolean {
+    return this.alive && this.mode !== 'spawning' && !this.lure && !this.chasing && this.stunMs <= 0;
   }
 
   /** Called off a lure that has lost its point (the pizza box it was sent to is empty). */
@@ -284,6 +295,18 @@ export class Dog extends Phaser.GameObjects.Container {
         ctx.fx.dust(this.x, this.y, 8);
         this.endLure(ctx);
       }
+    } else if (lure.barkAtX !== null) {
+      // At the fence: hop up and down and bark at whoever is out there.
+      this.mode = 'cheering';
+      this.biteT = -1;
+      this.phase += dt * 10;
+      this.facing = lure.barkAtX < this.x ? -1 : 1;
+      lure.munchMs -= dtMs;
+      if (Math.random() < dt * 0.9) {
+        sfx.bark(this.x, this.breed.tier);
+        if (Math.random() < 0.5) ctx.fx.floatText(this.x, this.y - 80 * this.scaleY, 'WAF!', '#ffffff', 18);
+      }
+      if (lure.munchMs <= 0) this.endLure(ctx);
     } else {
       // Arrived: munch away.
       this.mode = 'attacking';
