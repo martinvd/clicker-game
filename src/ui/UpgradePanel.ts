@@ -55,6 +55,7 @@ export class UpgradePanel {
     });
     state.events.on('bones:changed', () => this.refresh());
     state.events.on('upgrade:purchased', () => this.refresh());
+    state.events.on('kennel:collapsed', () => this.refresh());
   }
 
   private tryBuy(card: UpgradeCard): void {

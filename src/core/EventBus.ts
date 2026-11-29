@@ -13,6 +13,8 @@ export interface GameEvents {
   'frenzy:charge': { progress: number; active: boolean };
   'frenzy:start': { durationMs: number };
   'frenzy:end': Record<string, never>;
+  /** A kennel fell apart; `kennels` is how many are left (counting the free first one). */
+  'kennel:collapsed': { kennels: number };
   'dogs:count': { alive: number; max: number };
   'banner': { title: string; subtitle?: string; color: number };
 }

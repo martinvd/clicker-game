@@ -10,6 +10,7 @@ interface SaveData {
   lifetimeBones: number;
   levels: Partial<UpgradeLevels>;
   neighborLevel: number;
+  kennelWear?: number[];
 }
 
 /**
@@ -22,6 +23,8 @@ export class GameState {
   bones = 0;
   lifetimeBones = 0;
   neighborLevel = 1;
+  /** Wear of each kennel in the yard (0 new .. 1 collapses), in the order they stand. */
+  kennelWear: number[] = [];
   readonly levels: UpgradeLevels = Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as UpgradeLevels;
 
   private cachedStats: ArmyStats = deriveStats(this.levels);
@@ -64,6 +67,32 @@ export class GameState {
     this.events.emit('bones:changed', { bones: this.bones, delta: amount });
   }
 
+  /** Bones to fix up a kennel with this much wear. Grows with the neighbor, like everything you earn. */
+  repairCost(wear: number): number {
+    return Math.max(5, Math.ceil(this.neighbor.bounty * 0.25 * wear));
+  }
+
+  /** Pay to fix up a kennel. Returns false when there aren't enough bones. */
+  repairKennel(index: number): boolean {
+    const cost = this.repairCost(this.kennelWear[index] ?? 0);
+    if (this.bones < cost) return false;
+    this.kennelWear[index] = 0;
+    this.addBones(-cost);
+    this.save();
+    return true;
+  }
+
+  /** A kennel collapsed: it is gone, and a bought one has to be bought again. */
+  loseKennel(index: number): void {
+    this.kennelWear.splice(index, 1);
+    if (this.levels.kennel > 0) {
+      this.levels.kennel -= 1;
+      this.cachedStats = deriveStats(this.levels);
+      this.events.emit('kennel:collapsed', { kennels: this.cachedStats.kennels });
+    }
+    this.save();
+  }
+
   advanceNeighbor(): void {
     this.neighborLevel += 1;
     this.save();
@@ -75,6 +104,7 @@ export class GameState {
       lifetimeBones: this.lifetimeBones,
       levels: this.levels,
       neighborLevel: this.neighborLevel,
+      kennelWear: this.kennelWear,
     };
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -100,6 +130,7 @@ export class GameState {
         const lvl = Math.floor(Number(data.levels?.[u.id]) || 0);
         this.levels[u.id] = Math.max(0, Math.min(u.maxLevel, lvl));
       }
+      this.kennelWear = Array.isArray(data.kennelWear) ? data.kennelWear.map((w) => Math.max(0, Math.min(0.99, Number(w) || 0))) : [];
       this.cachedStats = deriveStats(this.levels);
     } catch {
       // A corrupt save starts a fresh game.

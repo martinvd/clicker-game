@@ -8,6 +8,9 @@ export const SCENERY = {
   ground: 'scenery-ground',
   house: 'scenery-house',
   kennel: 'scenery-kennel',
+  /** Overlays on the kennel as it wears: first cracks and stains, then holes and loose planks. */
+  kennelWorn1: 'scenery-kennel-worn1',
+  kennelWorn2: 'scenery-kennel-worn2',
   cloud: 'scenery-cloud',
   windowGlow: 'scenery-window-glow',
   sign: 'scenery-sign',
@@ -148,6 +151,8 @@ export function createSceneryTextures(scene: Phaser.Scene): void {
     }
   }, 1);
   makeTexture(scene, SCENERY.kennel, KENNEL_ORIGIN.w, KENNEL_ORIGIN.h, (c) => drawKennel(c));
+  makeTexture(scene, SCENERY.kennelWorn1, KENNEL_ORIGIN.w, KENNEL_ORIGIN.h, (c) => drawKennelWear(c, 1));
+  makeTexture(scene, SCENERY.kennelWorn2, KENNEL_ORIGIN.w, KENNEL_ORIGIN.h, (c) => drawKennelWear(c, 2));
   makeTexture(scene, SCENERY.sign, 120, 90, (c) => {
     c.fillStyle = '#5a3d22';
     c.fillRect(56, 40, 8, 50);
@@ -284,4 +289,93 @@ function drawKennel(c: CanvasRenderingContext2D) {
   c.fillStyle = shade('#b0743a', 1);
   ellipse(c, ox + 46, 129, 11, 3);
   c.fill();
+}
+
+/** Damage drawn over the kennel: stage 1 cracks, stains and a chipped roof; stage 2 holes, a loose plank and cobwebs. */
+function drawKennelWear(c: CanvasRenderingContext2D, stage: 1 | 2) {
+  const { ox } = KENNEL_ORIGIN;
+  const rnd = seeded(stage * 77);
+  const crack = (x: number, y: number, len: number) => {
+    c.beginPath();
+    c.moveTo(x, y);
+    let cx = x;
+    let cy = y;
+    for (let i = 0; i < 4; i++) {
+      cx += (rnd() - 0.5) * 10;
+      cy += len / 4;
+      c.lineTo(cx, cy);
+    }
+    c.stroke();
+  };
+  if (stage === 1) {
+    // Grimy stains.
+    c.fillStyle = 'rgba(60,40,20,0.35)';
+    ellipse(c, ox - 36, 118, 14, 9);
+    c.fill();
+    ellipse(c, ox + 34, 88, 10, 14);
+    c.fill();
+    // Cracks in the planks.
+    c.strokeStyle = 'rgba(35,15,5,0.9)';
+    c.lineWidth = 2;
+    crack(ox - 44, 62, 34);
+    crack(ox + 40, 66, 40);
+    crack(ox - 20, 76, 20);
+    // Chipped roof edge.
+    c.fillStyle = '#3a1410';
+    poly(c, [[ox + 38, 41], [ox + 50, 50], [ox + 44, 54], [ox + 34, 46]]);
+    c.fill();
+    // A bent nail.
+    c.strokeStyle = '#9a9a9a';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(ox - 50, 92);
+    c.lineTo(ox - 44, 88);
+    c.lineTo(ox - 44, 82);
+    c.stroke();
+    return;
+  }
+  // A hole in the wall.
+  c.fillStyle = '#140804';
+  c.strokeStyle = OUTLINE;
+  c.lineWidth = 2;
+  poly(c, [[ox + 32, 80], [ox + 44, 76], [ox + 52, 86], [ox + 48, 102], [ox + 36, 104], [ox + 30, 92]]);
+  c.fill();
+  c.stroke();
+  // A chunk out of the roof.
+  poly(c, [[ox - 20, 26], [ox - 6, 18], [ox + 2, 30], [ox - 10, 40], [ox - 24, 36]]);
+  c.fillStyle = '#1c0a08';
+  c.fill();
+  c.stroke();
+  // Moss creeping up from the ground.
+  c.fillStyle = 'rgba(80,130,50,0.8)';
+  for (let i = 0; i < 9; i++) {
+    ellipse(c, ox - 54 + rnd() * 108, 128 - rnd() * 8, 5 + rnd() * 6, 3 + rnd() * 3);
+    c.fill();
+  }
+  // A loose plank hanging off one nail.
+  c.save();
+  c.translate(ox - 46, 64);
+  c.rotate(0.5);
+  outlined(c, [() => c.rect(-4, 0, 13, 52)], '#a9682f', OUTLINE, 2);
+  c.fillStyle = '#9a9a9a';
+  ellipse(c, 2, 4, 2, 2);
+  c.fill();
+  c.restore();
+  // Cobweb in the corner under the roof.
+  c.strokeStyle = 'rgba(235,235,235,0.75)';
+  c.lineWidth = 1;
+  const wx = ox + 56;
+  const wy = 58;
+  for (let a = 0; a <= 4; a++) {
+    const ang = Math.PI / 2 + (a / 4) * (Math.PI / 2);
+    c.beginPath();
+    c.moveTo(wx, wy);
+    c.lineTo(wx + Math.cos(ang) * 22, wy + Math.sin(ang) * 22);
+    c.stroke();
+  }
+  for (const r of [8, 15, 22]) {
+    c.beginPath();
+    c.arc(wx, wy, r, Math.PI / 2, Math.PI);
+    c.stroke();
+  }
 }
