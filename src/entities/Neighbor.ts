@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { artScale } from '../art/canvas';
 import { sfx } from '../audio/Sfx';
 import { FX } from '../art/fxArt';
-import { createNeighborTextures, destroyNeighborTextures, HOSE_NOZZLE_KEY, NEIGHBOR_JOINTS, NEIGHBOR_PARTS, neighborKey, projectileKey } from '../art/neighborArt';
+import { createNeighborTextures, destroyNeighborTextures, headKey, HOSE_NOZZLE_KEY, NEIGHBOR_DECALS, NEIGHBOR_JOINTS, NEIGHBOR_PARTS, neighborKey, projectileKey } from '../art/neighborArt';
 import { YARD } from '../art/yardArt';
 import { MELEE_LINE_X } from '../config/layout';
 import { neighborLook, neighborStats, type NeighborLook, type NeighborStats } from '../config/neighbor';
@@ -10,6 +10,7 @@ import type { BattleContext } from '../systems/BattleContext';
 import type { Dog } from './Dog';
 import { PizzaDelivery } from './PizzaDelivery';
 import { moveToward, PoseBlender, Spring, wobble, wrapAngle } from '../fx/motion';
+import { SpeechBubble, type BubbleTone } from '../fx/SpeechBubble';
 
 type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'grilling' | 'pizza' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
 
@@ -42,6 +43,31 @@ const HEAL_OVER_TIME_MS = 4000;
 const KIT_FLIGHT_MS = 700;
 /** Where plasters end up on his face, relative to his neck (x, y, rotation). */
 const PLASTER_SPOTS = [[-44, -52, 0.5], [-14, -88, -0.4], [-58, -24, 0.15], [10, -40, -0.7]] as const;
+
+/**
+ * Visible battle damage. Each time his health first drops below a threshold he gets another tear in his
+ * shirt and another mark on his face. It stays when he heals: food does not fix a black eye.
+ */
+const DAMAGE_STAGES = [
+  { hp: 0.75, rip: [-30, -100], face: [[NEIGHBOR_DECALS.bruise, 8, -54, 0.2]] },
+  { hp: 0.5, rip: [30, -55], face: [[NEIGHBOR_DECALS.blackEye, 6, -84, 0]] },
+  { hp: 0.25, rip: [-50, -36], face: [[NEIGHBOR_DECALS.bump, -4, -116, 0.2], [NEIGHBOR_DECALS.scratch, 26, -50, -0.3]] },
+] as const;
+/** Below this much health he runs out of breath, and for a while after a fit of rage. */
+const TIRED_HP = 0.3;
+const EXHAUSTED_AFTER_RAGE_MS = 3200;
+/** Least time between two lines he says on his own (bitten, idle grumbling). */
+const CHAT_COOLDOWN_MS = 3800;
+
+/** A sticker that moves with his head or torso: an offset from that part's pivot, in logical pixels. */
+interface Decal {
+  img: Phaser.GameObjects.Image;
+  on: Phaser.GameObjects.Image;
+  ox: number;
+  oy: number;
+  r: number;
+  scale: number;
+}
 
 interface Kit {
   img: Phaser.GameObjects.Image;
@@ -156,6 +182,19 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private turnShown = 1;
   /** How far into a walk he is, so the stride starts and stops softly. */
   private walkW = 0;
+  private readonly bubble: SpeechBubble;
+  private chatCooldown = 2500;
+  private idleChatTimer = 6000 + Math.random() * 4000;
+  private bitten = false;
+  private damageStage = 0;
+  private readonly decals: Decal[] = [];
+  private exhaustedMs = 0;
+  private tiredW = 0;
+  private wasTired = false;
+  private breathPhase = 0;
+  private lastExhale = false;
+  private sweatTimer = 0;
+  private moodShown = 0;
 
   constructor(scene: Phaser.Scene, x: number, y: number, level: number) {
     super(scene, x, y);
@@ -222,6 +261,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.setScale(this.stats.scale);
     this.setDepth(y + 5);
     scene.add.existing(this);
+    this.bubble = new SpeechBubble(scene);
   }
 
   get alive(): boolean {
@@ -268,6 +308,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
         ctx.fx.shockwave(this.x, this.y, 0xff3d3d);
         this.scene.cameras.main.shake(380, 0.012);
         this.mode = 'idle';
+        this.say(pick(this.stats.level === 1 ? FIRST_WORDS : GREETINGS), 'angry', true);
         onReady();
       },
     });
@@ -289,12 +330,14 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.yellMs = 350;
       sfx.hurt(this.x);
     }
+    this.bitten = true;
     return this.hp <= 0;
   }
 
   /** Fall over and blow up. Calls back once he has left the stage. */
   die(ctx: BattleContext, onGone: () => void): void {
     this.blender.release();
+    this.say(pick(LAST_WORDS), 'angry', true, 1300);
     this.mode = 'dying';
     this.stampQueued = false;
     this.rage = 0;
@@ -377,12 +420,142 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
     if (this.mode === 'raging') this.updateRage(dtMs, ctx);
     this.reportRage(ctx);
+    if (this.alive) {
+      this.updateDamageStage(ctx);
+      this.updateChatter(dtMs);
+    }
 
     // Every change of action blends over from the pose he was in.
     if (this.mode !== modeBefore || (this.mode === 'batting' && this.batMove !== moveBefore)) {
       this.blender.transition(this.mode === 'raging' ? 140 : this.mode === 'idle' ? 260 : 200);
     }
     this.animate(dt, ctx, posed && this.alive);
+    this.syncDecals();
+    this.bubble.follow(this.x + RIG.mouth.x * this.scaleX, this.y + (RIG.mouth.y - 40 + this.rig.y) * this.scaleY, dtMs);
+  }
+
+  // ---------- character: talking, battle damage, getting tired ----------
+
+  /**
+   * Say a line in a speech balloon. Chatter (`important` false) waits for a quiet moment;
+   * important lines (reactions to something that just happened) always come through.
+   */
+  private say(text: string, tone: BubbleTone, important = false, ms?: number): void {
+    if (!important && (this.chatCooldown > 0 || this.bubble.showing)) return;
+    this.bubble.say(text, tone, ms);
+    this.chatCooldown = CHAT_COOLDOWN_MS;
+    this.idleChatTimer = 7000 + Math.random() * 5000;
+  }
+
+  private get mood(): number {
+    if (this.mode === 'raging') return 2;
+    const hurt = this.hp / this.stats.maxHp < 0.25 ? 1 : 0;
+    return Math.max(hurt, this.rage >= 0.66 ? 2 : this.rage >= 0.33 ? 1 : 0);
+  }
+
+  private get tired(): boolean {
+    return this.alive && this.mode !== 'raging' && this.mode !== 'rising' && (this.hp / this.stats.maxHp < TIRED_HP || this.exhaustedMs > 0);
+  }
+
+  private updateChatter(dtMs: number): void {
+    this.chatCooldown -= dtMs;
+    this.idleChatTimer -= dtMs;
+    if (this.bitten) {
+      this.bitten = false;
+      if (Math.random() < 0.1) this.say(pick(OUCH), this.mood === 2 ? 'angry' : 'grumble');
+    }
+    if (this.idleChatTimer <= 0 && this.mode === 'idle') {
+      this.idleChatTimer = 7000 + Math.random() * 5000;
+      if (this.tired) this.say(pick(TIRED_WORDS), 'tired');
+      else if (this.mood === 2) this.say(pick(FURIOUS_WORDS), 'angry');
+      else this.say(pick(GRUMBLES), 'grumble');
+    }
+    // Getting properly angry shows on his face; say so the first time.
+    const mood = this.mood;
+    if (mood > this.moodShown && this.mode !== 'raging') {
+      if (mood === 2) this.say(pick(FURIOUS_WORDS), 'angry');
+      this.flinch.kick(-1.5);
+    }
+    this.moodShown = mood;
+  }
+
+  private updateDamageStage(ctx: BattleContext): void {
+    const health = this.hp / this.stats.maxHp;
+    while (this.damageStage < DAMAGE_STAGES.length && health < DAMAGE_STAGES[this.damageStage].hp) {
+      const stage = DAMAGE_STAGES[this.damageStage++];
+      const [rx, ry] = stage.rip;
+      const ripKey = neighborKey(this.stats.level, `rip${this.damageStage}` as 'rip1' | 'rip2' | 'rip3');
+      this.addDecal(ripKey, this.torso, rx, ry, (Math.random() - 0.5) * 0.6);
+      for (const [key, ox, oy, r] of stage.face) this.addDecal(key, this.head, ox, oy, r);
+      ctx.fx.sparkle(this.x + RIG.neck.x * this.scaleX, this.y + (RIG.neck.y - 60) * this.scaleY, 0xffffff, 6);
+      sfx.hurt(this.x);
+      this.yellMs = Math.max(this.yellMs, 450);
+      this.say(DAMAGE_WORDS[this.damageStage - 1], 'angry', true);
+    }
+  }
+
+  /** Stick something on his head or torso; it pops on and moves with that part from now on. */
+  private addDecal(key: string, on: Phaser.GameObjects.Image, ox: number, oy: number, r: number, scale = 1): void {
+    const img = this.scene.add.image(0, 0, key);
+    // Face marks go just above the head; tears just above the torso, so the arms and head still cover them.
+    this.rig.addAt(img, this.rig.getIndex(on) + 1);
+    const decal: Decal = { img, on, ox, oy, r, scale: artScale(scale) };
+    this.decals.push(decal);
+    this.parts.push(img);
+    const grow = { k: 2 };
+    this.scene.tweens.add({ targets: grow, k: 1, duration: 220, ease: 'Back.easeOut', onUpdate: () => (decal.scale = artScale(scale * grow.k)), onComplete: () => (decal.scale = artScale(scale)) });
+    this.syncDecals();
+  }
+
+  private syncDecals(): void {
+    for (const d of this.decals) {
+      const sx = d.on.scaleX / artScale(), sy = d.on.scaleY / artScale();
+      const cos = Math.cos(d.on.rotation), sin = Math.sin(d.on.rotation);
+      const x = d.ox * sx, y = d.oy * sy;
+      d.img.setPosition(d.on.x + x * cos - y * sin, d.on.y + x * sin + y * cos);
+      d.img.setRotation(d.on.rotation + d.r).setScale(d.scale * sx, d.scale * sy);
+    }
+  }
+
+  /** Out of breath: heaving shoulders, puffs from his mouth, a hijg now and then, and sweat. */
+  private updateTired(dt: number, ctx: BattleContext): void {
+    this.exhaustedMs = Math.max(0, this.exhaustedMs - dt * 1000);
+    const tired = this.tired;
+    this.tiredW += ((tired ? 1 : 0) - this.tiredW) * Math.min(1, dt * 3);
+    if (tired && !this.wasTired) this.say(pick(TIRED_WORDS), 'tired', this.exhaustedMs > 0);
+    this.wasTired = tired;
+    if (this.tiredW < 0.05) return;
+    this.breathPhase += dt * Phaser.Math.Linear(2.4, 6.5, this.tiredW);
+    const exhale = Math.sin(this.breathPhase) < 0;
+    if (exhale && !this.lastExhale && tired) {
+      const mx = this.x + RIG.mouth.x * this.scaleX, my = this.y + (RIG.mouth.y + 30) * this.scaleY;
+      ctx.fx.breathPuff(mx, my, this.scaleX < 0 ? 0 : 180);
+      sfx.pant(this.x, false);
+    } else if (!exhale && this.lastExhale && tired) {
+      sfx.pant(this.x, true);
+    }
+    this.lastExhale = exhale;
+    this.sweatTimer -= dt * 1000;
+    if (tired && this.sweatTimer <= 0) {
+      this.sweatTimer = 500 + Math.random() * 500;
+      this.dripSweat();
+    }
+  }
+
+  private dripSweat(): void {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const x = this.x + (RIG.neck.x + side * 30 + 4) * this.scaleX;
+    const y = this.y + (RIG.neck.y - 120 + Math.random() * 30) * this.scaleY;
+    const drop = this.scene.add.image(x, y, NEIGHBOR_DECALS.sweat).setScale(artScale(this.stats.scale * 1.1)).setDepth(this.depth + 1);
+    this.scene.tweens.add({
+      targets: drop,
+      x: x + side * Phaser.Math.Between(14, 30) * this.stats.scale,
+      y: y + Phaser.Math.Between(50, 80) * this.stats.scale,
+      alpha: 0,
+      duration: 650,
+      ease: 'Quad.easeIn',
+      onComplete: () => drop.destroy(),
+    });
   }
 
   private think(dtMs: number, ctx: BattleContext): void {
@@ -440,7 +613,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
     const target = this.hoseTimer <= 0 ? pickHoseTarget(ctx.dogs, this.x) : null;
     if (target) {
-      this.startHose(target, ctx);
+      this.startHose(target);
       return;
     }
     const biters = ctx.dogs.filter((d) => d.alive && d.isEngaged).length;
@@ -468,6 +641,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.scene.cameras.main.shake(400, 0.014);
     this.scene.cameras.main.flash(160, 255, 40, 40);
     sfx.rageStart(this.x);
+    this.say(pick(RAGE_WORDS), 'shout', true, 1400);
     ctx.fx.shockwave(this.x, this.y, 0xff1a1a);
     ctx.state.events.emit('banner', { title: 'WOEDE!!!', subtitle: `${this.stats.name} ontploft`, color: 0xff2a2a });
   }
@@ -489,8 +663,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.shoutTimer -= dtMs;
     if (this.shoutTimer <= 0) {
       this.shoutTimer = 650;
-      const shout = SHOUTS[Math.floor(Math.random() * SHOUTS.length)];
-      ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 300 * this.scaleY, shout, '#ff3030', 30, true);
+      // Shouts go in his balloon, each one popping in over the last; the first line of the fit stays up a bit longer.
+      if (this.rageMsLeft < this.stats.rageDurationMs - 1100) this.say(pick(SHOUTS), 'shout', true, 900);
       sfx.shout(this.x);
     }
 
@@ -516,6 +690,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.rageMsLeft <= 0) {
       this.rage = 0;
       this.mode = 'idle';
+      this.exhaustedMs = EXHAUSTED_AFTER_RAGE_MS;
       this.yellMs = 0;
       this.head.setScale(artScale());
       this.rig.setY(0).setRotation(0);
@@ -574,7 +749,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
   }
 
-  private startHose(target: Dog, ctx: BattleContext): void {
+  private startHose(target: Dog): void {
     this.mode = 'hosing';
     this.hoseMs = 0;
     this.hoseTarget = target;
@@ -583,7 +758,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.held.setTexture(HOSE_NOZZLE_KEY).setScale(artScale(1.15)).setVisible(true);
     this.hoseTube.setVisible(true);
     this.yellMs = 400;
-    ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 330 * this.scaleY, 'KOUD WATER!', '#9fdcff', 32, true);
+    this.say(pick(HOSE_WORDS), 'shout', true);
     sfx.shout(this.x);
   }
 
@@ -800,7 +975,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
         this.showBat();
         this.batAttacksLeft = this.stats.batAttacks;
         this.batAttackTimer = 500;
-        ctx.fx.floatText(door.x - 40, door.y - 300 * this.stats.scale, `HAHA, MIJN ${this.weapon.name}!`, '#ffb02e', 28, true);
+        this.say(`Haha, mijn ${this.weapon.name.toLowerCase()}!`, 'happy', true);
         sfx.laugh(door.x);
         this.yellMs = 700;
       }
@@ -1026,7 +1201,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     sfx.disarm(thief.x);
     sfx.shout(this.x);
     ctx.fx.floatText(thief.x, thief.y - 90, 'GEJAT!', '#ffe066', 32, true);
-    ctx.fx.floatText(this.x - 110 * this.stats.scale, this.y - 330 * this.stats.scale, `MIJN ${this.weapon.name}!!`, '#ff4040', 30, true);
+    this.say(`MIJN ${this.weapon.name}!!`, 'shout', true);
     ctx.fx.sparkle(thief.x, thief.y - 40, 0xffe066, 10);
     this.yellMs = 900;
     this.rage = Math.min(1, this.rage + this.stats.batStealRage);
@@ -1092,15 +1267,13 @@ export class Neighbor extends Phaser.GameObjects.Container {
     kit.img.destroy();
     this.heal(this.stats.maxHp * this.stats.wifeHealFrac, ctx);
     this.addPlaster();
-    ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 330 * this.scaleY, 'GEVANGEN!', '#ff6b6b', 24, true);
+    this.say(pick(KIT_WORDS), 'happy', true);
   }
 
   private addPlaster(): void {
     if (this.plasters >= PLASTER_SPOTS.length) return;
     const [ox, oy, r] = PLASTER_SPOTS[this.plasters++];
-    const p = this.scene.add.image(RIG.neck.x + ox, RIG.neck.y + oy, YARD.plaster).setScale(artScale(1.1)).setRotation(r);
-    this.rig.addAt(p, this.rig.getIndex(this.head) + 1);
-    this.scene.tweens.add({ targets: p, scale: { from: artScale(2), to: artScale(1.1) }, duration: 220, ease: 'Back.easeOut' });
+    this.addDecal(YARD.plaster, this.head, ox, oy, r, 1.1);
   }
 
   /** Barbecue: grab a sausage off the grill and eat it. */
@@ -1152,7 +1325,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     }
     if (t >= EAT_END && this.grillHealed > 0) {
       this.healOverTime(this.grillHealed, ctx);
-      ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 380 * this.scaleY, 'MMMM, LEKKER!', '#ffb02e', 24, true);
+      this.say(pick(BBQ_WORDS), 'happy', true);
       this.grillHealed = 0;
     }
     if (t >= 1) {
@@ -1173,7 +1346,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     const thief = pizza.update(dtMs, ctx, this.stats.pizzaMunchMs);
     if (thief) {
       this.yellMs = 800;
-      ctx.fx.floatText(this.x - 110 * this.scaleX, this.y - 330 * this.scaleY, 'MIJN PIZZA!!', '#ff4040', 28, true);
+      this.say('MIJN PIZZA!!', 'shout', true);
       sfx.shout(this.x);
       // Mid-bite he drops what he is doing and stamps straight away; mid-stamp, that stamp is the answer.
       if (this.mode === 'pizza') {
@@ -1252,7 +1425,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private showPizzaHeal(ctx: BattleContext): void {
     if (this.pizzaHealed <= 0) return;
     this.healOverTime(this.pizzaHealed, ctx);
-    ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 380 * this.scaleY, Phaser.Utils.Array.GetRandom(PIZZA_WORDS), '#ffb02e', 24, true);
+    this.say(pick(PIZZA_WORDS), 'happy', true);
     this.pizzaHealed = 0;
   }
 
@@ -1285,6 +1458,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
   override destroy(fromScene?: boolean): void {
     this.clearYardProps();
     this.stream?.destroy();
+    this.bubble?.destroy();
     super.destroy(fromScene);
   }
 
@@ -1524,6 +1698,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
   }
 
   private animate(dt: number, ctx: BattleContext, posed: boolean): void {
+    this.updateTired(dt, ctx);
     // Turn around through a quick squeeze; the whirlwind sets its own spin.
     const whirling = this.mode === 'batting' && this.batMove === 'whirl';
     this.turnShown = whirling ? this.turn : moveToward(this.turnShown, this.turn, 8, dt);
@@ -1535,7 +1710,9 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
     if (this.mode === 'idle' || this.mode === 'rising') {
       // Breathing, an angry bob, arms swinging, and rage-shakes that grow with his level.
-      this.torso.scaleY = artScale(1 + Math.sin(t * 2.4) * 0.018);
+      // Out of breath he heaves: faster and deeper, shoulders going up and down.
+      const breath = this.tiredW > 0.05 ? Math.sin(this.breathPhase) : Math.sin(t * 2.4);
+      this.torso.scaleY = artScale(1 + breath * Phaser.Math.Linear(0.018, 0.05, this.tiredW));
       this.armFront.rotation = Math.sin(t * 1.7) * 0.08 + (ctx.intermission ? -2.4 : 0);
       this.armBack.rotation = -Math.sin(t * 1.7) * 0.08;
       if (this.mode === 'idle') this.rig.rotation = Math.sin(t * 1.2) * 0.02;
@@ -1566,8 +1743,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.walkW += ((walking ? 1 : 0) - this.walkW) * Math.min(1, dt * 8);
     if (posed) {
       const fl = this.flinch.step(dt);
-      const calm = this.mode === 'idle' ? 1 : 0.4;
-      const breath = Math.sin(t * 2.4);
+      const calm = (this.mode === 'idle' ? 1 : 0.4) * (1 + this.tiredW * 1.6);
+      const breath = this.tiredW > 0.05 ? Math.sin(this.breathPhase) : Math.sin(t * 2.4);
+      // Tired, he hunches forward over his belly.
+      const hunch = -this.tiredW * 0.05;
       // While walking the head lags a beat behind the body's bob.
       const w = this.time * 11;
       const headLag = this.walkW * (Math.abs(Math.cos(w - 0.7)) - Math.abs(Math.cos(w))) * 5;
@@ -1575,8 +1754,8 @@ export class Neighbor extends Phaser.GameObjects.Container {
       // rig y, rig rotation, rig scaleX, rig scaleY, front arm, back arm, front arm scaleY,
       // front leg, back leg, torso scaleY, head scaleX, head scaleY, head rotation, head y.
       this.blender.end(dt * 1000, [
-        0,
-        fl * 0.018,
+        this.tiredW * 6,
+        fl * 0.018 + hunch,
         0,
         0,
         fl * -0.05 + breath * 0.025 * calm,
@@ -1611,8 +1790,16 @@ export class Neighbor extends Phaser.GameObjects.Container {
 
     if (this.yellMs > 0) this.yellMs -= dt * 1000;
     const screaming = raging || (this.mode === 'roaring' && this.actionT >= ROAR_RELEASE);
-    const headKey = neighborKey(this.stats.level, screaming ? 'headScream' : this.yellMs > 0 ? 'headYell' : 'head');
-    if (this.head.texture.key !== headKey) this.head.setTexture(headKey);
+    const level = this.stats.level;
+    const pantOpen = Math.sin(this.breathPhase + 0.6) > -0.2;
+    const face = screaming
+      ? neighborKey(level, 'headScream')
+      : this.yellMs > 0
+        ? headKey(level, 'yell', this.mood)
+        : this.tired && this.mode !== 'dying'
+          ? neighborKey(level, pantOpen ? 'headPant' : 'headPantIn')
+          : headKey(level, 'calm', this.mood);
+    if (this.head.texture.key !== face) this.head.setTexture(face);
 
     if (this.mode !== 'dying') {
       if (this.flashMs > 0) {
@@ -1655,8 +1842,34 @@ const SHED_WEAPONS: readonly ShedWeapon[] = [
   { key: YARD.broom, name: 'BEZEM' },
 ];
 
+const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
+
 /** What he says after a slice of pizza. */
-const PIZZA_WORDS = ['MMMM, PIZZA!', 'NOG EEN PUNTJE!', 'SMULLEN!'];
+const PIZZA_WORDS = ['Mmmm, pizza!', 'Nog een puntje!', 'Smullen!'];
+
+// Everything he says in his speech balloons. Grumpy and over the top, but family friendly.
+const FIRST_WORDS = ['Hé! Van mijn gras af!', 'Wiens honden zijn dit?!', 'Niet op mijn gazon!'];
+const GREETINGS = ['Daar ben ik weer!', 'Dacht je dat ik weg was?', 'Ronde twee, keffertjes!', 'Zo. Nu is het menens.', 'Ik heb nog lang niet genoeg!'];
+const GRUMBLES = [
+  'Elke dag die herrie...',
+  'Mijn gazon was zo mooi.',
+  'Ik schrijf een boze brief!',
+  'Dit komt in de buurtapp!',
+  'Wie heeft het hek opengelaten?',
+  'Gras is om naar te kíjken!',
+  'Ik bel de gemeente!',
+  'Vroeger was alles beter.',
+  'Mijn hortensia\'s...',
+];
+const OUCH = ['Au! Mijn enkel!', 'Laat los, mormel!', 'Dat is mijn kuit!', 'Foei! Zit!', 'Mijn pantoffels!', 'Au au au!', 'Niet in mijn broek!'];
+const FURIOUS_WORDS = ['Ik tel tot drie!', 'Nu ben ik het zat!', 'Ik ontplof zo!', 'Nog één keer...!', 'Grrr... mijn bloed kookt!'];
+const RAGE_WORDS = ['GENOEG IS GENOEG!', 'NU IS HET OORLOG!', 'IK WORD GEK!', 'WEG! ALLEMAAL!'];
+const TIRED_WORDS = ['Pff... even... pauze...', 'Hijg... ik ben te oud... hiervoor...', 'Wacht... even... op adem komen...', 'Puh... water...'];
+const DAMAGE_WORDS = ['Au! Dat wordt blauw!', 'Mijn oog! Mijn goeie shirt!', 'Een buil! Ik krijg een buil!'];
+const HOSE_WORDS = ['KOUD WATER!', 'AFKOELEN!', 'TIJD VOOR EEN BADJE!'];
+const KIT_WORDS = ['Dank je, schat!', 'Gevangen!', 'Wat zou ik zonder jou...'];
+const BBQ_WORDS = ['Mmmm, lekker!', 'Even een worstje.', 'Smakelijk, ik!'];
+const LAST_WORDS = ['Ik verhuis!', 'Dit is niet het einde!', 'Ik kom terug!', 'Ik bel mijn advocaat!'];
 
 /** What he screams during a fit of rage (woede). Kept family friendly. */
 const SHOUTS = ['GRAAAAH!', 'WEG!!', 'MIJN GAZON!', 'AAARGH!', 'FOEI!', 'STOUTE HONDEN!', 'GRRRR!'];
