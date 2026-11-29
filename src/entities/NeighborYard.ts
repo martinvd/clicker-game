@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { artScale } from '../art/canvas';
+import { sfx } from '../audio/Sfx';
 import { SHED_DOORWAY, SHED_SIZE, YARD } from '../art/yardArt';
 import { LAWN } from '../config/layout';
 import { DEPTH, type Effects } from '../fx/Effects';
@@ -50,11 +51,15 @@ export class NeighborYard {
   }
 
   openShed(): void {
+    sfx.shedDoor(this.shedDoorway.x, false);
     this.scene.tweens.add({ targets: this.shedDoor, scaleX: -0.75, duration: 220, ease: 'Back.easeOut' });
   }
 
   closeShed(): void {
-    this.scene.tweens.add({ targets: this.shedDoor, scaleX: 1, duration: 200, ease: 'Quad.easeIn', onComplete: () => this.fx.dust(this.shedDoorway.x, this.shedDoorway.y, 6) });
+    this.scene.tweens.add({ targets: this.shedDoor, scaleX: 1, duration: 200, ease: 'Quad.easeIn', onComplete: () => {
+      this.fx.dust(this.shedDoorway.x, this.shedDoorway.y, 6);
+      sfx.shedDoor(this.shedDoorway.x, true);
+    } });
   }
 
   /** He is rummaging around inside: the shed shakes and things clatter. */
@@ -74,6 +79,7 @@ export class NeighborYard {
     const w = this.wife.setVisible(true).setRotation(0);
     const full = artScale(0.85);
     this.fx.floatText(WINDOW_SILL.x - 30, WINDOW_SILL.y - 110, 'HIER, SCHAT!', '#ff8fc7', 26, true);
+    sfx.window(WINDOW_SILL.x);
     this.scene.tweens.chain({
       targets: w,
       tweens: [
@@ -113,6 +119,7 @@ export class NeighborYard {
       this.shed.x = SHED_POS.x + shake;
       this.shedDoor.x = SHED_POS.x + SHED_DOORWAY.x + shake;
       this.rattleTextTimer -= dtMs;
+      if (this.rattleMs > 0 && Math.random() < dtMs / 110) sfx.rummage(SHED_POS.x + 40);
       if (this.rattleMs > 0 && this.rattleTextTimer <= 0) {
         this.rattleTextTimer = 380;
         const word = RATTLE_WORDS[Math.floor(Math.random() * RATTLE_WORDS.length)];

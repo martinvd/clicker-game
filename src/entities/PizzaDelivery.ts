@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { sfx } from '../audio/Sfx';
 import { artScale } from '../art/canvas';
 import { PIZZA_CENTER, SLICE_ORIGIN, YARD } from '../art/yardArt';
 import type { BattleContext } from '../systems/BattleContext';
@@ -113,6 +114,7 @@ export class PizzaDelivery {
     const slice = this.takeSlice();
     if (!slice) return null;
     ctx.fx.floatText(this.spot.x, this.spot.y - 60, 'GEJAT!', '#ffe066', 30, true);
+    sfx.bark(this.spot.x, 2);
     ctx.fx.sparkle(this.spot.x, this.spot.y - 14, 0xffe066, 8);
     // Off it goes with the slice, to eat it halfway across the lawn.
     thief.lureTo(Phaser.Math.Between(620, 820), thief.y + Phaser.Math.Between(-20, 20), munchMs, slice.setScale(artScale(1.2)));
@@ -179,6 +181,7 @@ export class PizzaDelivery {
       .setDepth(this.spot.y + 0.5)
       .setVisible(true);
     ctx.fx.dust(this.spot.x, this.spot.y, 6);
+    sfx.boxDrop(this.spot.x);
     this.scene.tweens.add({ targets: this.box, scaleY: { from: s * 0.6, to: s }, duration: 220, ease: 'Back.easeOut' });
   }
 

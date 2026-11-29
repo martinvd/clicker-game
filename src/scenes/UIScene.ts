@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/GameState';
 import { Banner } from '../ui/Banner';
+import { GameMenu } from '../ui/GameMenu';
 import { Hud } from '../ui/Hud';
 import { UpgradePanel } from '../ui/UpgradePanel';
 
@@ -22,6 +23,7 @@ export class UIScene extends Phaser.Scene {
     this.panel = new UpgradePanel(this, state);
     const banner = new Banner(this, 230);
     state.events.on('banner', ({ title, subtitle, color }) => banner.show(title, subtitle, color));
+    new GameMenu(this, 1210, 39);
   }
 
   update(time: number, delta: number): void {

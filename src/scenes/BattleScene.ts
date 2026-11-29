@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { createDogTextures, dogKey } from '../art/dogArt';
 import { artScale } from '../art/canvas';
+import { sfx } from '../audio/Sfx';
 import { FX } from '../art/fxArt';
 import { projectileKey } from '../art/neighborArt';
 import { SCENERY } from '../art/sceneryArt';
@@ -121,6 +122,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const lead = target.isEngaged ? 0 : brick ? 20 : 40;
     const scatter = brick ? 0 : Phaser.Math.Between(-10, 10);
     const to = new Phaser.Math.Vector2(target.x + lead + scatter, target.y - 16);
+    sfx.throwThing(fromX, n.stats.projectile);
     this.projectiles.push(new Projectile(this, new Phaser.Math.Vector2(fromX, fromY), to, n.stats.projectile, n.stats.projectileDamage));
   }
 
@@ -188,10 +190,12 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
         }
       }
       if (brick) {
+        sfx.brickImpact(p.x);
         this.fx.brickImpact(p.x, p.y);
         this.cameras.main.shake(110, 0.005);
         this.dropBrick(p.x, p.y + 16, p.rotation);
       } else {
+        sfx.impact(p.x, p.kind);
         this.fx.projectileImpact(p.x, p.y, fiery);
       }
       p.destroy();
@@ -214,6 +218,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const count = Math.min(stats.dogsPerRelease, room);
     if (count <= 0) return;
     kennel.playRelease();
+    sfx.release(kennel.doorX, this.state.stats.breed.tier);
     this.fx.dust(kennel.doorX, kennel.doorY, 5);
     for (let i = 0; i < count; i++) {
       this.time.delayedCall(i * 90, () => {
@@ -257,6 +262,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
 
     // Hit-stop into slow motion, then the big payoff.
     this.slowmo = { factor: 0.22, realMsLeft: 900 };
+    sfx.defeated(n.x);
     this.cameras.main.flash(180, 255, 255, 255);
     this.cameras.main.shake(600, 0.02);
     this.fx.bonesBurst(n.x, n.centerY, 40);
@@ -283,13 +289,16 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     k.setRepairCost((w) => this.state.repairCost(w));
     k.onClick((kennel) => this.repairKennel(kennel));
     k.on('creak', (word: string) => {
+      sfx.creak(k.x);
       this.fx.floatText(k.x, k.y - 150, word, '#ff8a2a', 22);
       this.fx.dust(k.x + Phaser.Math.Between(-40, 40), k.y - 10, 3);
     });
     this.kennels.push(k);
     this.state.kennelWear[index] = wear;
     if (animated) {
+      sfx.hammer(slot.x, 4);
       k.playBuild(() => {
+        sfx.kennelLand(slot.x);
         this.fx.dust(slot.x, slot.y, 24);
         this.fx.confetti(slot.x, slot.y - 60, 50);
         this.fx.sparkle(slot.x, slot.y - 60, 0xffb347, 16);
@@ -304,9 +313,11 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const index = this.kennels.indexOf(k);
     if (!this.state.repairKennel(index)) {
       this.fx.floatText(k.x, k.y - 150, 'TE WEINIG BOTTEN', '#ff5a5a', 22, true);
+      sfx.deny();
       return;
     }
     k.repair();
+    sfx.hammer(k.x, 2);
     this.fx.floatText(k.x, k.y - 160, 'OPGEKNAPT!', '#6dff9a', 28, true);
     this.fx.floatText(k.x + 40, k.y - 110, 'TOK TOK!', '#ffffff', 18);
     this.fx.sparkle(k.x, k.y - 60, 0xffe066, 16);
@@ -318,6 +329,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const index = this.kennels.indexOf(k);
     this.kennels.splice(index, 1);
     this.state.loseKennel(index);
+    sfx.kennelCollapse(k.x);
     this.fx.dust(k.x, k.y - 20, 30);
     this.fx.floatText(k.x, k.y - 160, 'KRAAAK... BOEM!', '#ff8a2a', 30, true);
     this.cameras.main.shake(220, 0.008);
@@ -348,6 +360,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
       const breed = BREEDS[level];
       this.state.events.emit('banner', { title: 'NIEUW RAS!', subtitle: breed.name, color });
       this.cameras.main.flash(220, 255, 140, 40);
+      sfx.newBreed(level);
       for (const k of this.kennels) this.fx.flameBurst(k.doorX, k.doorY - 40, 20);
       return;
     }
@@ -364,6 +377,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const onFrenzyStart = () => {
       this.state.events.emit('banner', { title: 'RAZERNIJ!', subtitle: '2x zo snel bijten', color: 0xff3d1a });
       this.cameras.main.shake(250, 0.008);
+      sfx.frenzy(this.state.stats.breed.tier);
       this.tweens.add({ targets: this.frenzyOverlay, alpha: 1, duration: 250 });
       for (const d of this.dogs) if (d.alive) this.fx.flameBurst(d.x, d.y - 20, 4);
     };
