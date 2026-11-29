@@ -338,7 +338,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
       this.state.advanceNeighbor();
       if (this.state.neighborLevel === MOVE_FROM_LEVEL) {
         this.time.delayedCall(3200, () =>
-          this.state.events.emit('banner', { title: 'VERHUIZEN KAN!', subtitle: `Pak je dozen in het menu: +${this.state.boxesForMove} verhuisdozen`, color: 0x8cff7a }),
+          this.state.events.emit('banner', { title: 'VERHUIZEN KAN!', subtitle: `Klik linksboven op VERHUIZEN: +${this.state.boxesForMove} verhuisdozen`, color: 0x8cff7a }),
         );
       }
       this.time.delayedCall(1100, () => this.spawnNeighbor());

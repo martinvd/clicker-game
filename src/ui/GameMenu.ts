@@ -180,6 +180,13 @@ export class GameMenu {
     return this.open;
   }
 
+  /** Straight to the moving question, e.g. from the button on the lawn. */
+  openMove(): void {
+    if (!this.state.canMove) return;
+    this.show();
+    this.showConfirm(this.moveConfirm);
+  }
+
   show(): void {
     if (this.open) return;
     this.open = true;
