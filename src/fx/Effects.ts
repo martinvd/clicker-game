@@ -192,6 +192,20 @@ export class Effects {
     for (const e of this.all) e.timeScale = v;
   }
 
+  private hitStopMs = 0;
+
+  /** Freeze the action for a few frames so a big hit lands with weight. */
+  hitStop(ms: number): void {
+    this.hitStopMs = Math.max(this.hitStopMs, ms);
+  }
+
+  /** Time scale for this frame while a hit-stop runs (1 when none is). Called once per frame by the scene. */
+  hitStopFactor(realDtMs: number): number {
+    if (this.hitStopMs <= 0) return 1;
+    this.hitStopMs -= realDtMs;
+    return 0.06;
+  }
+
   // ---------- combat ----------
 
   biteImpact(x: number, y: number, crit: boolean, frenzy: boolean): void {
@@ -363,6 +377,8 @@ export class Effects {
   floatText(x: number, y: number, text: string, color: string, size: number, punch = false): void {
     const t = this.textPool.pop() ?? this.scene.add.text(0, 0, '', { fontFamily: FONT, fontStyle: 'bold' }).setOrigin(0.5).setDepth(DEPTH.text);
     this.activeTexts++;
+    const drift = Phaser.Math.Between(-18, 18);
+    const tilt = punch ? Phaser.Math.Between(-10, 10) : Phaser.Math.Between(-3, 3);
     t.setText(text)
       .setFontSize(size)
       .setColor(color)
@@ -370,19 +386,27 @@ export class Effects {
       .setShadow(0, 3, 'rgba(0,0,0,0.6)', 4, true, true)
       .setPosition(x + Phaser.Math.Between(-14, 14), y)
       .setAlpha(1)
-      .setScale(punch ? 0.2 : 0.8)
-      .setAngle(punch ? Phaser.Math.Between(-12, 12) : 0)
+      .setScale(punch ? 0.15 : 0.5, punch ? 0.15 : 0.5)
+      .setAngle(tilt * 2.2)
       .setVisible(true)
       .setActive(true);
-    this.scene.tweens.add({ targets: t, scale: punch ? 1.25 : 1, duration: punch ? 160 : 100, ease: 'Back.easeOut' });
+    // Pop in: stretch up past full size, settle with a wobble (squash and stretch on the two axes).
+    const peak = punch ? 1.3 : 1.08;
+    this.scene.tweens.add({ targets: t, scaleY: peak, duration: punch ? 120 : 90, ease: 'Quad.easeOut' });
+    this.scene.tweens.add({ targets: t, scaleX: peak * 1.08, duration: punch ? 150 : 110, ease: 'Quad.easeOut' });
+    this.scene.tweens.add({ targets: t, scaleX: punch ? 1.12 : 1, scaleY: punch ? 1.12 : 1, delay: punch ? 150 : 110, duration: punch ? 380 : 260, ease: 'Elastic.easeOut', easeParams: [1.1, 0.45] });
+    this.scene.tweens.add({ targets: t, angle: tilt, duration: punch ? 420 : 300, ease: 'Back.easeOut' });
+    // Float up and slow down, drifting a little, then fade while still rising.
+    const rise = punch ? 100 : 66;
+    this.scene.tweens.add({ targets: t, y: y - rise, x: t.x + drift, duration: punch ? 1000 : 720, ease: 'Cubic.easeOut' });
     this.scene.tweens.add({
       targets: t,
-      y: y - (punch ? 90 : 60),
       alpha: 0,
-      delay: punch ? 380 : 220,
-      duration: punch ? 600 : 480,
-      ease: 'Cubic.easeIn',
+      delay: punch ? 560 : 360,
+      duration: punch ? 420 : 340,
+      ease: 'Quad.easeIn',
       onComplete: () => {
+        this.scene.tweens.killTweensOf(t);
         t.setVisible(false).setActive(false);
         this.activeTexts--;
         this.textPool.push(t);
