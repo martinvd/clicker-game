@@ -244,8 +244,19 @@ export class Dog extends Phaser.GameObjects.Container {
       this.biteT = -1;
       if (this.mode === 'attacking') this.mode = 'running';
     }
+    if (this.hp <= 0 && !this.patchedUp && Math.random() < ctx.state.stats.extra.vetChance) {
+      // The vet's work: once per life, a dog shrugs off a hit that should have floored it.
+      this.patchedUp = true;
+      this.hp = this.maxHp * 0.35;
+      ctx.fx.floatText(this.x, this.y - 70, 'TAAI!', '#7ad7ff', 18);
+      ctx.fx.sparkle(this.x, this.y - 30, 0x7ad7ff, 6);
+      return;
+    }
     if (this.hp <= 0) this.die(ctx);
   }
+
+  /** Already saved once by the vet. */
+  private patchedUp = false;
 
   /** Dazed by the neighbor's roar: no running or biting for a moment. */
   stun(ms: number): void {

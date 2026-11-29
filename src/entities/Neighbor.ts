@@ -324,10 +324,13 @@ export class Neighbor extends Phaser.GameObjects.Container {
     sfx.rise(this.x);
   }
 
+  /** How fast his rage fills from damage (Rustige Muziek slows it). */
+  rageGain = 1;
+
   takeDamage(amount: number): boolean {
     if (!this.targetable) return false;
     this.hp = Math.max(0, this.hp - amount);
-    if (this.mode !== 'raging') this.rage = Math.min(1, this.rage + (amount / this.stats.maxHp) * this.stats.rageFromDamage);
+    if (this.mode !== 'raging') this.rage = Math.min(1, this.rage + (amount / this.stats.maxHp) * this.stats.rageFromDamage * this.rageGain);
     if (this.time - this.lastFlashAt > 0.14) {
       this.lastFlashAt = this.time;
       this.flashMs = 45;

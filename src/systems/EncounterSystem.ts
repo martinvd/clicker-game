@@ -137,7 +137,7 @@ export class EncounterSystem {
 
   private nextSoreDelay(): number {
     const base = this.enc.boss ? 6500 : 10_000;
-    return (base * (0.8 + Math.random() * 0.5)) / this.enc.soreSpotRate;
+    return (base * (0.8 + Math.random() * 0.5)) / (this.enc.soreSpotRate * this.ctx.state.stats.extra.soreRate);
   }
 
   private updateSore(dtMs: number, n: Neighbor, fighting: boolean): void {
@@ -160,7 +160,7 @@ export class EncounterSystem {
 
   private spawnSore(n: Neighbor): void {
     const point = SORE_POINTS[Math.floor(Math.random() * SORE_POINTS.length)];
-    const totalMs = this.enc.boss ? 1800 : 2200;
+    const totalMs = (this.enc.boss ? 1800 : 2200) + this.ctx.state.stats.extra.soreWindowMs;
     const img = this.scene.add.image(0, 0, ENCOUNTER.soreSpot).setDepth(DEPTH.text - 2).setScale(0).setBlendMode(Phaser.BlendModes.NORMAL);
     const ring = this.scene.add.image(0, 0, ENCOUNTER.soreRing).setDepth(DEPTH.text - 3).setTint(0xffe066).setScale(artScale(1.45));
     const tex = img.texture.getSourceImage() as { width: number };
@@ -191,7 +191,7 @@ export class EncounterSystem {
     this.sore = null;
     this.streak = Math.min(8, this.streak + 1);
     const frac = this.enc.boss ? 0.012 : 0.025;
-    const amount = n.stats.maxHp * frac * (1 + 0.25 * Math.min(4, this.streak - 1));
+    const amount = n.stats.maxHp * frac * (1 + 0.25 * Math.min(4, this.streak - 1)) * this.ctx.state.stats.extra.soreDamage;
     const { x, y } = s.img;
     sfx.soreSpotHit(x, this.streak);
     this.ctx.fx.shockwave(x, y, 0xff5a5a);

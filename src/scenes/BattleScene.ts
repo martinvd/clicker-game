@@ -180,7 +180,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const alive = this.dogs.length;
     for (const k of [...this.kennels]) {
       if (k.tick(dt, stats.releaseCooldownMs, !this.intermission && alive < stats.maxDogs)) this.releaseLitter(k);
-      if (!this.intermission && k.wearOut(dt, KENNEL_LIFETIME_MS * (0.85 + 0.08 * k.slot))) this.collapseKennel(k);
+      if (!this.intermission && k.wearOut(dt, KENNEL_LIFETIME_MS * (0.85 + 0.08 * k.slot) * stats.extra.kennelLife)) this.collapseKennel(k);
     }
     this.kennels.forEach((k, i) => (this.state.kennelWear[i] = k.wear));
 
@@ -263,7 +263,9 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private releaseLitter(kennel: Kennel): void {
     const stats = this.state.stats;
     const room = stats.maxDogs - this.dogs.length;
-    const count = Math.min(stats.dogsPerRelease, room);
+    const twins = Math.random() < stats.extra.twinChance;
+    const count = Math.min(stats.dogsPerRelease * (twins ? 2 : 1), room);
+    if (twins && count > stats.dogsPerRelease) this.fx.floatText(kennel.doorX, kennel.doorY - 110, 'TWEELING!', '#9be36d', 20);
     if (count <= 0) return;
     kennel.playRelease();
     sfx.release(kennel.doorX, this.state.stats.breed.tier);
@@ -284,6 +286,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private spawnNeighbor(): void {
     const n = new Neighbor(this, NEIGHBOR_POS.x, NEIGHBOR_POS.y, this.state.neighborLevel);
     this.neighbor = n;
+    n.rageGain = this.state.stats.extra.rageGain;
     this.intermission = true;
     this.garden.tidy();
     this.encounter.start(n);
