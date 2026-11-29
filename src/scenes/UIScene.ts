@@ -23,7 +23,11 @@ export class UIScene extends Phaser.Scene {
     this.panel = new UpgradePanel(this, state);
     const banner = new Banner(this, 230);
     state.events.on('banner', ({ title, subtitle, color }) => banner.show(title, subtitle, color));
-    new GameMenu(this, 1210, 39);
+    new GameMenu(this, 1210, 39, () => {
+      state.wipe();
+      // Let the crash of the old kennels ring out for a moment, then start over from scratch.
+      window.setTimeout(() => window.location.reload(), 400);
+    });
   }
 
   update(time: number, delta: number): void {

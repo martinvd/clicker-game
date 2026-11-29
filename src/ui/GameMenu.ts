@@ -9,7 +9,7 @@ const ROW_H = 64;
 
 /**
  * The menu button in the top bar and the panel it opens. The battle pauses while it is open.
- * More options (such as "opnieuw beginnen") go in with `addButton`.
+ * More options go in with `addButton`.
  */
 export class GameMenu {
   private readonly scene: Phaser.Scene;
@@ -19,8 +19,9 @@ export class GameMenu {
   private readonly hint: Phaser.GameObjects.Text;
   private nextY: number;
   private open = false;
+  private confirm: Phaser.GameObjects.Container | null = null;
 
-  constructor(scene: Phaser.Scene, buttonX: number, buttonY: number) {
+  constructor(scene: Phaser.Scene, buttonX: number, buttonY: number, onRestart: () => void) {
     this.scene = scene;
     this.makeMenuButton(buttonX, buttonY);
 
@@ -39,36 +40,87 @@ export class GameMenu {
     new SoundControl(scene, this.panel, 36, this.nextY);
     this.nextY += 70;
     this.addButton('VERDER SPELEN', () => this.close());
+    this.addButton('OPNIEUW BEGINNEN', () => this.showConfirm(), 0x3a1020, 0xff8fa8);
+    this.buildRestartConfirm(() => {
+      sfx.kennelCollapse(GAME_WIDTH / 2);
+      onRestart();
+    });
 
-    scene.input.keyboard?.on('keydown-ESC', () => (this.open ? this.close() : this.show()));
+    scene.input.keyboard?.on('keydown-ESC', () => {
+      if (this.confirm?.visible) this.hideConfirm();
+      else if (this.open) this.close();
+      else this.show();
+    });
     scene.input.keyboard?.on('keydown-M', () => sfx.toggleMute());
     this.layout();
   }
 
   /** Add a full-width button to the menu. */
-  addButton(label: string, onClick: () => void, color: number = COLORS.cardBg): void {
-    const y = this.nextY;
-    const w = PANEL_W - 72;
+  addButton(label: string, onClick: () => void, color: number = COLORS.cardBg, edge = 0xffd23f): void {
+    this.panel.add(this.makeButton(36, this.nextY, PANEL_W - 72, label, onClick, color, edge));
+    this.nextY += ROW_H;
+    this.layout();
+  }
+
+  /** A rounded button at local (x = left edge, y = centre). */
+  private makeButton(x: number, y: number, w: number, label: string, onClick: () => void, color: number, edge = 0xffd23f): Phaser.GameObjects.GameObject[] {
     const g = this.scene.add.graphics();
     const draw = (hover: boolean) => {
       g.clear();
-      g.fillStyle(hover ? COLORS.cardBgHover : color, 1);
-      g.fillRoundedRect(36, y - 24, w, 48, 10);
-      g.lineStyle(2, 0xffd23f, hover ? 0.9 : 0.35);
-      g.strokeRoundedRect(36, y - 24, w, 48, 10);
+      g.fillStyle(color, 1);
+      g.fillRoundedRect(x, y - 24, w, 48, 10);
+      if (hover) {
+        g.fillStyle(0xffffff, 0.1);
+        g.fillRoundedRect(x, y - 24, w, 48, 10);
+      }
+      g.lineStyle(2, edge, hover ? 0.95 : 0.4);
+      g.strokeRoundedRect(x, y - 24, w, 48, 10);
     };
     draw(false);
-    const text = this.scene.add.text(36 + w / 2, y, label, { fontFamily: UI_FONT, fontSize: '18px', color: COLORS.text }).setOrigin(0.5).setStroke(COLORS.outline, 5);
-    const hit = this.scene.add.zone(36 + w / 2, y, w, 48).setInteractive({ useHandCursor: true });
+    const text = this.scene.add.text(x + w / 2, y, label, { fontFamily: UI_FONT, fontSize: '18px', color: COLORS.text }).setOrigin(0.5).setStroke(COLORS.outline, 5);
+    const hit = this.scene.add.zone(x + w / 2, y, w, 48).setInteractive({ useHandCursor: true });
     hit.on('pointerover', () => draw(true));
     hit.on('pointerout', () => draw(false));
     hit.on('pointerdown', () => {
       sfx.click();
       onClick();
     });
-    this.panel.add([g, text, hit]);
-    this.nextY += ROW_H;
-    this.layout();
+    return [g, text, hit];
+  }
+
+  /** Ask before wiping everything: a second panel over the menu. */
+  private buildRestartConfirm(onConfirm: () => void): void {
+    const w = 520;
+    const h = 250;
+    const c = this.scene.add.container(GAME_WIDTH / 2 - w / 2, GAME_HEIGHT / 2 - h / 2).setDepth(903).setVisible(false);
+    const bg = this.scene.add.graphics();
+    bg.fillStyle(0x000000, 0.55);
+    bg.fillRoundedRect(6, 10, w, h, 18);
+    bg.fillGradientStyle(0x3a1020, 0x3a1020, 0x1a0812, 0x1a0812, 1);
+    bg.fillRoundedRect(0, 0, w, h, 18);
+    bg.lineStyle(3, 0xff5c7a, 0.85);
+    bg.strokeRoundedRect(0, 0, w, h, 18);
+    const blocker = this.scene.add.zone(0, 0, w, h).setOrigin(0).setInteractive();
+    const title = this.scene.add.text(w / 2, 46, 'OPNIEUW BEGINNEN?', { fontFamily: UI_FONT, fontSize: '28px', color: '#ff8fa8' }).setOrigin(0.5).setStroke(COLORS.outline, 7);
+    const body = this.scene.add
+      .text(w / 2, 104, 'Al je botten, upgrades, hokken en levels\nben je kwijt. Dit kun je niet ongedaan maken.', { fontFamily: BODY_FONT, fontSize: '17px', color: COLORS.text, fontStyle: 'bold', align: 'center' })
+      .setOrigin(0.5);
+    const bw = (w - 36 * 2 - 16) / 2;
+    c.add([bg, blocker, title, body]);
+    c.add(this.makeButton(36, 190, bw, 'ANNULEREN', () => this.hideConfirm(), COLORS.cardBg));
+    c.add(this.makeButton(36 + bw + 16, 190, bw, 'JA, ALLES WISSEN', onConfirm, 0x9a1630, 0xff8fa8));
+    this.confirm = c;
+  }
+
+  private showConfirm(): void {
+    this.panel.setVisible(false);
+    this.confirm?.setVisible(true).setAlpha(0);
+    this.scene.tweens.add({ targets: this.confirm, alpha: 1, duration: 140 });
+  }
+
+  private hideConfirm(): void {
+    this.confirm?.setVisible(false);
+    if (this.open) this.panel.setVisible(true);
   }
 
   get isOpen(): boolean {
@@ -88,6 +140,7 @@ export class GameMenu {
   close(): void {
     if (!this.open) return;
     this.open = false;
+    this.confirm?.setVisible(false);
     this.overlay.setVisible(false);
     this.panel.setVisible(false);
     if (this.scene.scene.isPaused('Battle')) this.scene.scene.resume('Battle');
