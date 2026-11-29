@@ -12,6 +12,10 @@ export interface NeighborStats {
   throwIntervalMs: number;
   throwsPerVolley: number;
   slamDamage: number;
+  /** Kick (schoppen): his close-range answer instead of a throw, on the same timer. */
+  kickDamage: number;
+  /** How many of the dogs right in front of him one kick sends flying. */
+  kickTargets: number;
   slamIntervalMs: number;
   projectile: ProjectileKind;
   /** Damage of one thrown projectile. Bricks hit much harder than the other junk. */
@@ -111,6 +115,8 @@ export function neighborStats(level: number): NeighborStats {
     throwIntervalMs: Math.max(650, 2300 - 70 * n),
     throwsPerVolley: 1 + Math.floor(n / 4),
     slamDamage: throwDamage * 2,
+    kickDamage: Math.round((brick ? throwDamage * 2.5 : throwDamage) * 1.3),
+    kickTargets: 1 + Math.floor(n / 4),
     slamIntervalMs: Math.max(3800, 9000 - 300 * n),
     projectile,
     projectileDamage: brick ? Math.round(throwDamage * 2.5) : throwDamage,

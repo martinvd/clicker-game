@@ -12,7 +12,7 @@ import { PizzaDelivery } from './PizzaDelivery';
 import { moveToward, PoseBlender, Spring, wobble, wrapAngle } from '../fx/motion';
 import { SpeechBubble, type BubbleTone } from '../fx/SpeechBubble';
 
-type NeighborState = 'rising' | 'idle' | 'throwing' | 'slamming' | 'roaring' | 'hosing' | 'grilling' | 'pizza' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
+type NeighborState = 'rising' | 'idle' | 'throwing' | 'kicking' | 'slamming' | 'roaring' | 'hosing' | 'grilling' | 'pizza' | 'shedTrip' | 'batting' | 'raging' | 'dying' | 'gone';
 
 /** Rig anchor points, in logical pixels relative to his feet. */
 const RIG = {
@@ -81,6 +81,14 @@ const BITE_REACH_FROM_HOME = 40;
 const WALK_SPEED = 230;
 /** Half-width of the area a two-handed bat slam hits around the impact point. */
 const BAT_SLAM_RADIUS = 230;
+/**
+ * Dogs closer than this (before his size scale) count as "close": he fights them hand to hand
+ * (kick, stomp, a weapon from the shed) instead of throwing junk over their heads.
+ */
+const CLOSE_RANGE = 300;
+/** How far in front of him a kick lands, before his size scale. */
+const KICK_REACH = 250;
+const KICK_MS = 620;
 
 /** Stream is drawn above the actors (450..620) but below floating text. */
 const STREAM_DEPTH = 1900;
@@ -406,6 +414,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       else this.think(dtMs, ctx);
     }
     if (this.mode === 'throwing') this.updateThrow(dtMs, ctx);
+    if (this.mode === 'kicking') this.updateKick(dtMs, ctx);
     if (this.mode === 'slamming') this.updateSlam(dtMs, ctx);
     if (this.mode === 'roaring') this.updateRoar(dtMs, ctx);
     if (this.mode === 'hosing') this.updateHose(dtMs, ctx);
@@ -600,8 +609,9 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.grillHealed = 0;
       return;
     }
-    const near = ctx.dogs.filter((d) => d.alive && Math.hypot(d.x - this.x, d.y - this.y) < this.stats.roarRadius).length;
-    if (this.roarTimer <= 0 && near >= 2) {
+    // Read the battlefield: who is up close, who is still out on the lawn.
+    const field = this.readField(ctx);
+    if (this.roarTimer <= 0 && this.wantsToRoar(field, health)) {
       this.mode = 'roaring';
       sfx.inhale(this.x);
       this.actionT = 0;
@@ -617,28 +627,139 @@ export class Neighbor extends Phaser.GameObjects.Container {
       return;
     }
     this.batTimer -= dtMs;
-    if (this.batTimer <= 0) {
-      this.batTimer = this.stats.batIntervalMs;
-      this.startShedTrip(false);
-      return;
+    // Dogs up close: hand to hand. Stomp the biters, fetch a weapon, or kick.
+    if (field.close > 0) {
+      if (this.slamTimer <= 0 && field.biters >= 3) {
+        this.startStamp();
+        return;
+      }
+      // A weapon is only worth the walk to the shed when there is something to hit.
+      if (this.batTimer <= 0 && (field.close >= 2 || field.biters >= 1)) {
+        this.batTimer = this.stats.batIntervalMs;
+        this.startShedTrip(false);
+        return;
+      }
     }
-    const target = this.hoseTimer <= 0 ? pickHoseTarget(ctx.dogs, this.x) : null;
+    // The hose is for keeping a pack at a distance: he uses it when dogs are still coming at him,
+    // and only turns it on dogs at his feet if it has been waiting a long time.
+    const hoseOverdue = this.hoseTimer <= -this.stats.hoseIntervalMs * 0.5;
+    const hoseWanted = field.far >= 2 || field.close === 0 || hoseOverdue;
+    const target = this.hoseTimer <= 0 && hoseWanted ? pickHoseTarget(ctx.dogs, this.x) : null;
     if (target) {
       this.startHose(target);
       return;
     }
-    const biters = ctx.dogs.filter((d) => d.alive && d.isEngaged).length;
-    if (this.slamTimer <= 0 && biters >= 3) {
-      this.startStamp();
-      return;
-    }
-    if (this.throwTimer <= 0 && ctx.dogs.some((d) => d.alive)) {
+    if (this.throwTimer <= 0 && field.alive > 0) {
+      this.throwTimer = this.stats.throwIntervalMs;
+      // Nobody kicks at a dog across the lawn, and nobody throws a slipper at the dog on his foot.
+      if (field.close > 0) {
+        this.startKick();
+        return;
+      }
       this.mode = 'throwing';
       this.actionT = 0;
       this.released = false;
       this.swooshed = false;
-      this.throwTimer = this.stats.throwIntervalMs;
       this.held.setVisible(true);
+    }
+  }
+
+  /** How the fight stands right now: how many dogs are close, far, biting, and could be dazed by a roar. */
+  private readField(ctx: BattleContext): { alive: number; close: number; far: number; biters: number; roarable: number } {
+    const closeX = this.x - CLOSE_RANGE * this.stats.scale;
+    let alive = 0, close = 0, far = 0, biters = 0, roarable = 0;
+    for (const d of ctx.dogs) {
+      if (!d.alive || d.isHidden) continue;
+      alive++;
+      if (d.isEngaged) biters++;
+      // A dog off chasing something else is no threat for now.
+      if (d.isLured || d.isChasingCat) continue;
+      if (d.x > closeX) close++;
+      else far++;
+      if (!d.isStunned && Math.hypot(d.x - this.x, d.y - this.y) < this.stats.roarRadius) roarable++;
+    }
+    return { alive, close, far, biters, roarable };
+  }
+
+  /**
+   * The roar works at any distance, but he saves it for when it counts: a crowd of dogs at once,
+   * several at his ankles, or when he is hurt and needs a breather. He doesn't waste it on dogs
+   * that are already dazed.
+   */
+  private wantsToRoar(field: { biters: number; roarable: number }, health: number): boolean {
+    if (field.roarable === 0) return false;
+    if (field.biters >= 2 || field.roarable >= 3) return true;
+    if (field.roarable >= 2 && health < 0.5) return true;
+    // Long overdue: two dogs will do.
+    return field.roarable >= 2 && this.roarTimer <= -this.stats.roarIntervalMs * 0.5;
+  }
+
+  private startKick(): void {
+    this.mode = 'kicking';
+    this.actionT = 0;
+    this.released = false;
+    this.swooshed = false;
+  }
+
+  /** Schoppen: weight on the back leg, knee up, and the front foot snaps out at the dogs in front of him. */
+  private updateKick(dtMs: number, ctx: BattleContext): void {
+    const t = (this.actionT += dtMs / KICK_MS);
+    const E = Phaser.Math.Easing;
+    const CHAMBER = 0.38, HIT = 0.5;
+    let leg: number;
+    let lean: number;
+    if (t < CHAMBER) {
+      // Pull the foot back, lean back for balance.
+      const k = E.Quadratic.Out(t / CHAMBER);
+      leg = -0.45 * k;
+      lean = 0.08 * k;
+    } else if (t < HIT) {
+      const k = E.Cubic.In((t - CHAMBER) / (HIT - CHAMBER));
+      leg = -0.45 + k * 1.75;
+      lean = 0.08 + k * 0.06;
+    } else {
+      const k = E.Cubic.Out((t - HIT) / (1 - HIT));
+      leg = 1.3 * (1 - k);
+      lean = 0.14 * (1 - k);
+    }
+    this.legs[0].rotation = leg;
+    this.legs[1].rotation = -0.1 * Math.sin(Math.min(1, t) * Math.PI);
+    this.rig.rotation = lean;
+    this.rig.y = -6 * Math.sin(Math.min(1, t) * Math.PI);
+    // Arms out for balance.
+    this.armFront.rotation = 0.6 * Math.sin(Math.min(1, t) * Math.PI);
+    this.armBack.rotation = -0.7 * Math.sin(Math.min(1, t) * Math.PI);
+    if (!this.swooshed && t > CHAMBER * 0.5) {
+      this.swooshed = true;
+      sfx.grunt(this.x);
+    }
+
+    if (!this.released && t >= HIT) {
+      this.released = true;
+      this.yellMs = 220;
+      const reachX = this.x - KICK_REACH * this.stats.scale;
+      const hit = ctx.dogs
+        .filter((d) => d.alive && !d.isHidden && !d.isLured && d.x > reachX && d.x < this.x + 60)
+        .sort((a, b) => b.x - a.x)
+        .slice(0, this.stats.kickTargets);
+      const fx = this.x - 170 * this.stats.scale;
+      if (hit.length) {
+        sfx.rageHit(fx);
+        this.scene.cameras.main.shake(110, 0.005);
+        ctx.fx.floatText(fx, this.y - 200, 'TRAP!', '#ffe066', 28, true);
+        if (Math.random() < 0.3) this.say(pick(KICK_WORDS), 'shout');
+      }
+      ctx.fx.dust(fx, this.y, 5);
+      for (const dog of hit) {
+        dog.takeDamage(this.stats.kickDamage, ctx, 380 + Math.random() * 160, 1.1);
+        ctx.fx.biteImpact(dog.x, dog.y - 30, true, true);
+      }
+    }
+    if (t >= 1) {
+      this.mode = 'idle';
+      this.rig.setRotation(0).setY(0);
+      this.armFront.rotation = this.armBack.rotation = 0;
+      this.legs[0].rotation = this.legs[1].rotation = 0;
     }
   }
 
@@ -1736,7 +1857,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.head.rotation = Math.sin(t * 3.1) * 0.05 + wobble(t * speed * 1.2, 4.1) * rage * 0.05;
     }
     // Legs plant firmly; a little stance shift while busy.
-    const steppingIn = (this.mode === 'throwing' && this.stats.projectile === 'brick') || this.mode === 'shedTrip' || this.mode === 'batting';
+    const steppingIn = (this.mode === 'throwing' && this.stats.projectile === 'brick') || this.mode === 'shedTrip' || this.mode === 'batting' || this.mode === 'kicking';
     if (!raging && !steppingIn) {
       this.legs[0].rotation = busy ? -0.08 : 0;
       this.legs[1].rotation = busy ? 0.06 : 0;
@@ -1877,6 +1998,7 @@ const FURIOUS_WORDS = ['Ik tel tot drie!', 'Nu ben ik het zat!', 'Ik ontplof zo!
 const RAGE_WORDS = ['GENOEG IS GENOEG!', 'NU IS HET OORLOG!', 'IK WORD GEK!', 'WEG! ALLEMAAL!'];
 const TIRED_WORDS = ['Pff... even... pauze...', 'Hijg... ik ben te oud... hiervoor...', 'Wacht... even... op adem komen...', 'Puh... water...'];
 const DAMAGE_WORDS = ['Au! Dat wordt blauw!', 'Mijn oog! Mijn goeie shirt!', 'Een buil! Ik krijg een buil!'];
+const KICK_WORDS = ['Wegwezen!', 'Hup, weg jij!', 'Van mijn voeten af!', 'Pak aan!'];
 const HOSE_WORDS = ['KOUD WATER!', 'AFKOELEN!', 'TIJD VOOR EEN BADJE!'];
 const KIT_WORDS = ['Dank je, schat!', 'Gevangen!', 'Wat zou ik zonder jou...'];
 const BBQ_WORDS = ['Mmmm, lekker!', 'Even een worstje.', 'Smakelijk, ik!'];

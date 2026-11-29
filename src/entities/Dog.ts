@@ -204,6 +204,11 @@ export class Dog extends Phaser.GameObjects.Container {
     return this.mode === 'attacking' && !this.lure && !this.chasing && this.stunMs <= 0;
   }
 
+  /** Dazed by a roar. */
+  get isStunned(): boolean {
+    return this.stunMs > 0;
+  }
+
   /** Inside its kennel, out of sight: nothing can target or hurt it until it comes back out. */
   get isHidden(): boolean {
     return this.lure?.inside === true;
