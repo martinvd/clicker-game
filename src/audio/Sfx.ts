@@ -639,13 +639,16 @@ class SoundEngine {
 
   /** Kennel door bangs open and the litter charges out. */
   release(x: number, tier: number): void {
-    if (!this.gate('release', 120)) return;
-    const v = this.out(x, 0.3, 0.5, 0.15);
+    // This happens constantly, so it stays in the background: a soft rustle of paws
+    // on grass, no knock and no bark. Only now and then does one of them let out a bark.
+    if (!this.gate('release', 900)) return;
+    const v = this.out(x, 0.4, 0.18, 0.05);
     if (v) {
-      this.knock(v.o, v.t, 210, 0.6, 6);
-      this.thump(v.o, v.t, 90, 0.1, 0.4);
+      for (let i = 0; i < 3; i++) {
+        this.burst(v.o, v.t + i * 0.07 + Math.random() * 0.03, { type: 'lowpass', f: 900 + Math.random() * 500, q: 0.7, a: 0.01, d: 0.06, g: 0.5 });
+      }
     }
-    this.bark(x + 20, tier, false);
+    if (Math.random() < 0.08) window.setTimeout(() => this.bark(x + 40, tier, false), 250);
   }
 
   // =====================================================================
