@@ -36,7 +36,7 @@ export const frenzyIntervalMs = (level: number) => Math.max(10_000, 32_000 - 2_0
 export const frenzyDurationMs = (level: number) => 4_000 + 600 * (level - 1);
 export const critChance = (level: number) => Math.min(0.6, 0.05 + 0.04 * level);
 
-const BREED_COSTS = [350, 4_000, 45_000, 500_000, 6_000_000];
+const BREED_COSTS = [1_500, 30_000, 600_000, 12_000_000, 250_000_000];
 
 export const UPGRADES: readonly UpgradeDef[] = [
   {
@@ -56,12 +56,12 @@ export const UPGRADES: readonly UpgradeDef[] = [
   },
   {
     id: 'food', name: 'Speciaal Voer', blurb: 'Luxe brokken. Hardere beten.', color: 0xff6b6b, maxLevel: Infinity,
-    cost: geometric(25, 1.48),
+    cost: geometric(25, 1.56),
     effect: (l) => `+${pct(0.3 * l)} → +${pct(0.3 * (l + 1))} bijtschade`,
   },
   {
     id: 'fur', name: 'Dikke Vacht', blurb: 'Vliegende sloffen? Geen probleem.', color: 0xc39bff, maxLevel: Infinity,
-    cost: geometric(30, 1.5),
+    cost: geometric(30, 1.56),
     effect: (l) => `+${pct(0.35 * l)} → +${pct(0.35 * (l + 1))} hondenleven`,
   },
   {
@@ -84,7 +84,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
   },
   {
     id: 'hoarder', name: 'Bottenjager', blurb: 'Graaf extra buit op', color: 0xf4e3c1, maxLevel: Infinity,
-    cost: geometric(260, 1.9),
+    cost: geometric(260, 2.1),
     effect: (l) => `+${pct(0.25 * l)} → +${pct(0.25 * (l + 1))} botten`,
   },
   {
