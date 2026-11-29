@@ -42,7 +42,8 @@ export class UpgradeCard extends Phaser.GameObjects.Container {
     const iconPlate = scene.add.circle(left + 46, 0, 38, 0x000000, 0.3);
     this.icon = scene.add.image(left + 46, 0, iconKey(def.id)).setScale(artScale(1.05));
     this.nameText = scene.add.text(left + 92, top + 12, def.name, { fontFamily: UI_FONT, fontSize: '19px', color: COLORS.text }).setStroke(COLORS.outline, 4);
-    this.levelText = scene.add.text(-left - 12, top + 14, '', { fontFamily: UI_FONT, fontSize: '14px', color: '#d8c8ff' }).setOrigin(1, 0);
+    // The level sits bottom right, next to the price, so the name has the full width of the card.
+    this.levelText = scene.add.text(-left - 14, top + 94, '', { fontFamily: UI_FONT, fontSize: '14px', color: '#d8c8ff' }).setOrigin(1, 0.5);
     this.effectText = scene.add.text(left + 92, top + 40, '', {
       fontFamily: BODY_FONT,
       fontSize: '14px',
@@ -80,7 +81,7 @@ export class UpgradeCard extends Phaser.GameObjects.Container {
     const look: CardLook = maxed ? 'maxed' : this.gameState.canAfford(this.def.id) ? 'affordable' : 'expensive';
     if (lvl !== this.shownLevel) {
       this.shownLevel = lvl;
-      this.levelText.setText(maxed ? 'MAX' : `NIV ${lvl}`);
+      this.levelText.setText(maxed ? '' : `NIV ${lvl}`);
       this.effectText.setText(maxed ? this.def.blurb : this.def.effect(lvl));
       this.costText.setText(maxed ? 'MAXIMAAL' : formatNumber(this.gameState.costOf(this.def.id)));
       this.fitName();
@@ -93,9 +94,9 @@ export class UpgradeCard extends Phaser.GameObjects.Container {
     }
   }
 
-  /** Shrink the name until it fits between the icon and the level label, whatever the font. */
+  /** Shrink the name if it would run past the right edge of the card, whatever the font. */
   private fitName(): void {
-    const room = this.levelText.x - this.levelText.width - 8 - this.nameText.x;
+    const room = CARD_W / 2 - 12 - this.nameText.x;
     let size = 19;
     this.nameText.setFontSize(size);
     while (this.nameText.width > room && size > 12) {
