@@ -14,6 +14,7 @@ import { Kennel } from '../entities/Kennel';
 import { Neighbor } from '../entities/Neighbor';
 import { NeighborYard } from '../entities/NeighborYard';
 import { Projectile } from '../entities/Projectile';
+import { ShedCat } from '../entities/ShedCat';
 import { DEBUG, exposeForDev } from '../debug';
 import { DEPTH, Effects } from '../fx/Effects';
 import type { BattleContext } from '../systems/BattleContext';
@@ -35,6 +36,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   dogs: Dog[] = [];
   neighbor: Neighbor | null = null;
   yard!: NeighborYard;
+  cat: ShedCat | null = null;
   intermission = false;
 
   private kennels: Kennel[] = [];
@@ -62,6 +64,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.dogs = [];
     this.kennels = [];
     this.projectiles = [];
+    this.cat = null;
     this.fx = new Effects(this);
     this.frenzy = new FrenzySystem(this.state);
 
@@ -102,6 +105,11 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     return { x: best.doorX, y: best.doorY };
   }
 
+  releaseCat(x: number, y: number, hp: number): void {
+    if (this.cat || this.intermission) return;
+    this.cat = new ShedCat(this, x, y, hp);
+  }
+
   throwAt(fromX: number, fromY: number, target: Dog): void {
     const n = this.neighbor;
     if (!n) return;
@@ -130,6 +138,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     });
 
     // Dogs destroy themselves when their death animation ends; drop them before updating.
+    this.cat?.update(dt, this);
+    if (this.cat?.done) this.cat = null;
     this.dogs = this.dogs.filter((d) => d.active);
     for (const dog of this.dogs) dog.update(dt, this);
 

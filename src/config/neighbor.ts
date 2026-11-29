@@ -70,6 +70,10 @@ export interface NeighborStats {
   batStealChance: number;
   /** Rage (woede) he gains when a dog runs off with his bat. */
   batStealRage: number;
+  /** Chance that a cat bolts out of the shed when he opens it to fetch a weapon. The dogs all go after it. */
+  shedCatChance: number;
+  /** The cat's health, as a fraction of his max HP. */
+  shedCatHpFrac: number;
   scale: number;
 }
 
@@ -146,6 +150,8 @@ export function neighborStats(level: number): NeighborStats {
     batWhirlDamage: Math.round(throwDamage * 1.2),
     batStealChance: 0.12,
     batStealRage: 0.35,
+    shedCatChance: 0.4,
+    shedCatHpFrac: 0.2,
     scale: Math.min(1.35, 0.92 + 0.025 * n),
   };
 }

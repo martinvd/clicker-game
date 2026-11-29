@@ -696,7 +696,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
           this.tripMs = this.tripReturning ? 600 : 1500;
           ctx.yard.openShed();
           this.scene.tweens.add({ targets: this, alpha: 0, duration: 220 });
-          if (!this.tripReturning) ctx.yard.rattleShed(1300);
+          if (!this.tripReturning) {
+            ctx.yard.rattleShed(1300);
+            if (Math.random() < this.stats.shedCatChance) ctx.releaseCat(door.x - 20, door.y, this.stats.maxHp * this.stats.shedCatHpFrac);
+          }
         } else {
           this.turn = 1;
           this.mode = 'idle';

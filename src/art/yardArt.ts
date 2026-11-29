@@ -21,7 +21,13 @@ export const YARD = {
   pizzaBoxClosed: 'yard-pizza-closed',
   pizzaBox: 'yard-pizza-box',
   slice: 'yard-pizza-slice',
+  catRun1: 'yard-cat-run1',
+  catRun2: 'yard-cat-run2',
+  catHiss: 'yard-cat-hiss',
 } as const;
+
+/** Size of the cat textures (logical px); the cat faces left and stands on the bottom edge. */
+export const CAT_SIZE = { w: 96, h: 78 };
 
 /** Where a slice's tip sits in the slice texture, as an origin, so slices can be fanned around the pizza's centre. */
 export const SLICE_ORIGIN = { x: 0.5, y: 0.94 };
@@ -38,6 +44,7 @@ export function createYardTextures(scene: Phaser.Scene): void {
   createShedTextures(scene);
   createShedToolTextures(scene);
   createPizzaTextures(scene);
+  createCatTextures(scene);
   // The neighbor's wife: curlers, cat-eye glasses, flowery dressing gown, waving a plaster.
   makeTexture(scene, YARD.wife, 96, 92, (c) => {
     // Gown and shoulders.
@@ -562,4 +569,143 @@ export function createShedToolTextures(scene: Phaser.Scene): void {
     }
     outlined(c, [() => roundRect(c, 11, 92, 18, 7, 2)], '#d33a2f', OUTLINE, 1.5);
   });
+}
+
+type CatPose = 'stretch' | 'tuck' | 'hiss';
+
+/** The ginger tomcat that lives in his shed. Faces left; two gallop frames and a hissing, arched-back pose. */
+export function createCatTextures(scene: Phaser.Scene): void {
+  makeTexture(scene, YARD.catRun1, CAT_SIZE.w, CAT_SIZE.h, (c) => drawCat(c, 'stretch'));
+  makeTexture(scene, YARD.catRun2, CAT_SIZE.w, CAT_SIZE.h, (c) => drawCat(c, 'tuck'));
+  makeTexture(scene, YARD.catHiss, CAT_SIZE.w, CAT_SIZE.h, (c) => drawCat(c, 'hiss'));
+}
+
+function drawCat(c: CanvasRenderingContext2D, pose: CatPose): void {
+  const fur = '#f29a3f';
+  const furDark = '#c96a1c';
+  const belly = '#fde2bd';
+  const hiss = pose === 'hiss';
+  const ground = CAT_SIZE.h - 3;
+  // Body centre and height: hissing, the back arches up high.
+  const bx = 52;
+  const by = hiss ? 40 : 46;
+  const leg = (x0: number, y0: number, x1: number, y1: number) => () => {
+    c.beginPath();
+    c.moveTo(x0 - 4, y0);
+    c.lineTo(x1 - 3.5, y1);
+    c.lineTo(x1 + 3.5, y1);
+    c.lineTo(x0 + 4, y0);
+    c.closePath();
+  };
+  const legs =
+    pose === 'stretch'
+      ? [leg(34, by + 4, 12, ground - 6), leg(40, by + 4, 22, ground), leg(66, by + 4, 88, ground - 4), leg(70, by + 2, 92, ground - 10)]
+      : pose === 'tuck'
+        ? [leg(36, by + 4, 44, ground), leg(42, by + 4, 50, ground - 4), leg(64, by + 4, 54, ground), leg(68, by + 4, 60, ground - 4)]
+        : [leg(32, by + 6, 28, ground), leg(38, by + 6, 36, ground), leg(68, by + 6, 70, ground), leg(74, by + 6, 78, ground)];
+  // Tail: streaming out behind when running, puffed up straight when hissing.
+  const tail = () => {
+    c.beginPath();
+    if (hiss) {
+      c.moveTo(74, by - 2);
+      c.quadraticCurveTo(92, by - 10, 88, 6);
+      c.quadraticCurveTo(80, 2, 78, 10);
+      c.quadraticCurveTo(82, by - 14, 70, by - 6);
+    } else {
+      c.moveTo(72, by - 4);
+      c.quadraticCurveTo(88, by - 22, 94, by - 30 + (pose === 'tuck' ? 8 : 0));
+      c.lineTo(90, by - 34 + (pose === 'tuck' ? 8 : 0));
+      c.quadraticCurveTo(82, by - 22, 70, by - 10);
+    }
+    c.closePath();
+  };
+  const body = () => {
+    c.beginPath();
+    if (hiss) {
+      // Arched back.
+      c.moveTo(28, by + 8);
+      c.quadraticCurveTo(26, by - 8, 36, by - 14);
+      c.quadraticCurveTo(54, by - 34, 72, by - 12);
+      c.quadraticCurveTo(82, by - 2, 76, by + 10);
+      c.quadraticCurveTo(52, by + 16, 28, by + 8);
+    } else {
+      c.ellipse(bx, by, 26, 12, pose === 'stretch' ? -0.05 : 0.08, 0, Math.PI * 2);
+    }
+    c.closePath();
+  };
+  const hx = hiss ? 22 : 24;
+  const hy = hiss ? by - 8 : by - 12;
+  const head = () => {
+    c.beginPath();
+    c.ellipse(hx, hy, 14, 12, 0, 0, Math.PI * 2);
+    c.moveTo(hx - 12, hy - 4);
+    c.lineTo(hx - 12, hy - 22);
+    c.lineTo(hx - 2, hy - 10);
+    c.closePath();
+    c.moveTo(hx + 2, hy - 10);
+    c.lineTo(hx + 10, hy - 23);
+    c.lineTo(hx + 13, hy - 4);
+    c.closePath();
+  };
+  outlined(c, [...legs, tail, body, head], fur, OUTLINE, 2.4);
+  // Stripes on the back and tail.
+  c.strokeStyle = furDark;
+  c.lineWidth = 3;
+  const stripeTop = hiss ? by - 22 : by - 11;
+  for (const x of [42, 52, 62]) {
+    c.beginPath();
+    c.moveTo(x, stripeTop + (hiss ? Math.abs(x - 52) * 0.5 : 0));
+    c.lineTo(x + 3, stripeTop + 9 + (hiss ? Math.abs(x - 52) * 0.5 : 0));
+    c.stroke();
+  }
+  c.beginPath();
+  c.moveTo(hx - 4, hy - 10);
+  c.lineTo(hx - 3, hy - 4);
+  c.moveTo(hx + 2, hy - 10);
+  c.lineTo(hx + 1, hy - 4);
+  c.stroke();
+  // Pale belly, muzzle and paws.
+  c.fillStyle = belly;
+  ellipse(c, hiss ? 52 : bx, by + (hiss ? 8 : 6), 16, 4);
+  c.fill();
+  ellipse(c, hx - 6, hy + 5, 6, 4.5);
+  c.fill();
+  // Pink inner ears.
+  c.fillStyle = '#f2a0a8';
+  poly(c, [[hx - 10, hy - 7], [hx - 10, hy - 17], [hx - 4, hy - 10]]);
+  c.fill();
+  poly(c, [[hx + 4, hy - 10], [hx + 9, hy - 18], [hx + 11, hy - 7]]);
+  c.fill();
+  // Big startled eyes.
+  for (const ex of [hx - 7, hx + 3]) {
+    c.fillStyle = '#d8f56a';
+    ellipse(c, ex, hy - 2, 3.6, 4);
+    c.fill();
+    c.fillStyle = '#1a1a10';
+    ellipse(c, ex - 0.6, hy - 2, 1.2, 3);
+    c.fill();
+  }
+  // Nose and mouth: open in a hiss, with two little fangs.
+  c.fillStyle = '#e0607a';
+  poly(c, [[hx - 9, hy + 2], [hx - 5, hy + 2], [hx - 7, hy + 4.5]]);
+  c.fill();
+  if (hiss) {
+    c.fillStyle = '#5a1420';
+    ellipse(c, hx - 7, hy + 8.5, 4.5, 3.2);
+    c.fill();
+    c.fillStyle = '#ffffff';
+    poly(c, [[hx - 10, hy + 6], [hx - 9, hy + 9.5], [hx - 8, hy + 6]]);
+    c.fill();
+    poly(c, [[hx - 6, hy + 6], [hx - 5, hy + 9.5], [hx - 4, hy + 6]]);
+    c.fill();
+  }
+  // Whiskers.
+  c.strokeStyle = 'rgba(255,255,255,0.9)';
+  c.lineWidth = 1.2;
+  for (const dy of [-1, 2]) {
+    c.beginPath();
+    c.moveTo(hx - 10, hy + 4);
+    c.lineTo(hx - 22, hy + 3 + dy * 2);
+    c.stroke();
+  }
 }
