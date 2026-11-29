@@ -6,6 +6,7 @@ import { FX } from '../art/fxArt';
 import { projectileKey } from '../art/neighborArt';
 import { SCENERY } from '../art/sceneryArt';
 import { BREEDS } from '../config/breeds';
+import { encounterOf } from '../config/encounters';
 import { GAME_HEIGHT, GAME_WIDTH, KENNEL_SLOTS, LAWN, NEIGHBOR_POS, PANEL_TOP } from '../config/layout';
 import { UPGRADE_BY_ID, type UpgradeId } from '../config/upgrades';
 import { formatNumber } from '../core/format';
@@ -23,6 +24,7 @@ import { Atmosphere, HOUSE_POS } from '../fx/Atmosphere';
 import { DEPTH, Effects } from '../fx/Effects';
 import { installSmoothShake } from '../fx/motion';
 import type { BattleContext } from '../systems/BattleContext';
+import { EncounterSystem } from '../systems/EncounterSystem';
 import { FrenzySystem } from '../systems/FrenzySystem';
 import { WorldClock } from '../systems/WorldClock';
 
@@ -54,6 +56,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private kennels: Kennel[] = [];
   private projectiles: Projectile[] = [];
   private frenzy!: FrenzySystem;
+  private encounter!: EncounterSystem;
   private rageOverlay!: Phaser.GameObjects.Rectangle;
   private frenzyOverlay!: Phaser.GameObjects.Image;
   private rageEdges!: Phaser.GameObjects.Image;
@@ -80,6 +83,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.cat = null;
     this.fx = new Effects(this);
     this.frenzy = new FrenzySystem(this.state);
+    this.encounter = new EncounterSystem(this, this);
     this.world = new WorldClock(this.state.events);
 
     this.buildBackdrop();
@@ -102,6 +106,16 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   // ---------- BattleContext ----------
 
   damageNeighbor(amount: number, crit: boolean, x: number, y: number): void {
+    const factor = this.encounter.dogDamageFactor;
+    if (factor < 1) this.encounter.onDogBite(x, y);
+    this.applyDamage(amount * factor, crit, x, y);
+  }
+
+  strikeNeighbor(amount: number, x: number, y: number): void {
+    this.applyDamage(amount, true, x, y);
+  }
+
+  private applyDamage(amount: number, crit: boolean, x: number, y: number): void {
     const n = this.neighbor;
     if (!n || !n.targetable) return;
     const dealt = Math.min(amount, n.hp);
@@ -166,6 +180,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.yard.update(dt, this.world.wind);
     this.street.update(dt);
     this.neighbor?.update(dt, this);
+    this.encounter.update(dt);
     this.garden.update(dt, this);
     this.updateProjectiles(dt);
     this.world.update(realDt);
@@ -258,23 +273,37 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.neighbor = n;
     this.intermission = true;
     this.garden.tidy();
+    this.encounter.start(n);
     this.state.events.emit('neighbor:spawned', { level: n.stats.level });
     this.state.events.emit('neighbor:damaged', { hp: n.hp, maxHp: n.stats.maxHp, amount: 0, crit: false });
     n.rise(this, () => {
       this.intermission = false;
     });
-    this.time.delayedCall(700, () =>
+    const enc = encounterOf(n.stats.level);
+    this.time.delayedCall(700, () => {
+      if (enc.boss) {
+        const secs = Math.round(enc.boss.timeLimitMs / 1000);
+        this.state.events.emit('banner', {
+          title: 'EINDBAAS!',
+          subtitle: `NIV ${n.stats.level} · ${n.stats.name} · Zet hem binnen ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} uit`,
+          color: 0xffb000,
+        });
+        sfx.bossIntro();
+        this.cameras.main.shake(500, 0.012);
+        return;
+      }
       this.state.events.emit('banner', {
         title: n.stats.level === 1 ? 'DE BUURMAN' : 'HIJ STAAT WEER OP!',
-        subtitle: `NIV ${n.stats.level} · ${n.stats.name}`,
-        color: 0xff3d6e,
-      }),
-    );
+        subtitle: enc.trait ? `NIV ${n.stats.level} · ${n.stats.name} · ${enc.trait.name}: ${enc.trait.blurb}` : `NIV ${n.stats.level} · ${n.stats.name}`,
+        color: enc.trait?.color ?? 0xff3d6e,
+      });
+    });
     this.rageOverlay.setAlpha(Math.min(0.5, n.look.rage * 0.45));
   }
 
   private onNeighborDefeated(n: Neighbor): void {
     this.intermission = true;
+    this.encounter.stop();
     const bounty = n.stats.bounty * this.state.stats.boneMultiplier;
     this.state.addBones(bounty);
     this.state.events.emit('neighbor:defeated', { level: n.stats.level, bounty });

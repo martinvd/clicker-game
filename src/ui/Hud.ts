@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FX } from '../art/fxArt';
 import { BONE_COUNTER_POS, GAME_WIDTH, HUD_HEIGHT } from '../config/layout';
+import { encounterOf } from '../config/encounters';
 import { neighborStats } from '../config/neighbor';
 import { formatNumber } from '../core/format';
 import type { GameState } from '../core/GameState';
@@ -24,6 +25,10 @@ export class Hud {
   private readonly breedText: Phaser.GameObjects.Text;
   private readonly frenzyBar: Phaser.GameObjects.Graphics;
   private readonly frenzyText: Phaser.GameObjects.Text;
+  private readonly tagText: Phaser.GameObjects.Text;
+  private readonly clockBar: Phaser.GameObjects.Graphics;
+  private readonly clockText: Phaser.GameObjects.Text;
+  private clock = { msLeft: -1, totalMs: 0 };
 
   private shownBones = 0;
   private hp = { ratio: 1, trail: 1, hp: 1, max: 1 };
@@ -60,7 +65,18 @@ export class Hud {
       .text(cx, 18, '', { fontFamily: UI_FONT, fontSize: '20px', color: '#ff8fa8' })
       .setOrigin(0.5)
       .setStroke(COLORS.outline, 6);
+    this.tagText = scene.add
+      .text(cx, 18, '', { fontFamily: UI_FONT, fontSize: '13px', color: '#1a0a14' })
+      .setOrigin(0, 0.5)
+      .setPadding(6, 2, 6, 2);
     this.hpBar = scene.add.graphics();
+    // The boss clock, hanging under the HUD while an end boss is up.
+    this.clockBar = scene.add.graphics();
+    this.clockText = scene.add
+      .text(cx, HUD_HEIGHT + 22, '', { fontFamily: UI_FONT, fontSize: '20px', color: '#ffe066' })
+      .setOrigin(0.5)
+      .setStroke(COLORS.outline, 6)
+      .setVisible(false);
     this.rageText = scene.add
       .text(cx - BAR_W / 2 - 10, 70, 'WOEDE', { fontFamily: UI_FONT, fontSize: '12px', color: '#ff8a7a' })
       .setOrigin(1, 0.5)
@@ -104,6 +120,11 @@ export class Hud {
       if (r.raging && !this.rage.raging) this.punch(this.rageText, 1.8);
       this.rage = r;
     });
+    ev.on('encounter:timer', (c) => {
+      const urgent = c.msLeft >= 0 && c.msLeft <= 10_000;
+      if (urgent && Math.ceil(c.msLeft / 1000) !== Math.ceil(this.clock.msLeft / 1000)) this.punch(this.clockText, 1.25);
+      this.clock = c;
+    });
     ev.on('dogs:count', ({ alive, max }) => this.dogsText.setText(`HONDEN ${alive}/${max}`));
     ev.on('frenzy:charge', (f) => (this.frenzy = f));
     ev.on('upgrade:purchased', () => this.refreshBreed());
@@ -115,7 +136,16 @@ export class Hud {
 
   private setNeighbor(level: number): void {
     const s = neighborStats(level);
-    this.nameText.setText(`NIV ${level} · ${s.name.toUpperCase()}`);
+    const enc = encounterOf(level);
+    this.nameText.setText(`${enc.boss ? 'EINDBAAS · ' : ''}NIV ${level} · ${s.name.toUpperCase()}`).setColor(enc.boss ? '#ffc23d' : '#ff8fa8');
+    const tag = enc.boss ? null : enc.trait;
+    this.tagText.setVisible(!!tag);
+    if (tag) {
+      this.tagText
+        .setText(tag.name.toUpperCase())
+        .setBackgroundColor(`#${tag.color.toString(16).padStart(6, '0')}`)
+        .setPosition(this.nameText.x + this.nameText.width / 2 + 10, this.nameText.y);
+    }
     this.punch(this.nameText, 1.3);
   }
 
@@ -147,6 +177,33 @@ export class Hud {
     this.drawHpBar(dt);
     this.drawRageBar();
     this.drawFrenzy();
+    this.drawClock();
+  }
+
+  /** Time left to evict an end boss: a bar that drains, turning red in the last ten seconds. */
+  private drawClock(): void {
+    const g = this.clockBar;
+    g.clear();
+    const { msLeft, totalMs } = this.clock;
+    if (msLeft < 0 || totalMs <= 0) {
+      this.clockText.setVisible(false);
+      return;
+    }
+    const cx = GAME_WIDTH / 2 + 40;
+    const w = 300;
+    const y = HUD_HEIGHT + 40;
+    const p = Phaser.Math.Clamp(msLeft / totalMs, 0, 1);
+    const urgent = msLeft <= 10_000;
+    const pulse = urgent ? 0.7 + Math.sin(this.scene.time.now / 80) * 0.3 : 1;
+    g.fillStyle(0x000000, 0.55);
+    g.fillRoundedRect(cx - w / 2 - 2, y - 2, w + 4, 12, 5);
+    g.fillStyle(urgent ? 0xff3030 : p < 0.33 ? 0xff8a2a : 0xffc23d, pulse);
+    g.fillRoundedRect(cx - w / 2, y, Math.max(6, w * p), 8, 4);
+    const secs = Math.ceil(msLeft / 1000);
+    this.clockText
+      .setVisible(true)
+      .setText(`NOG ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`)
+      .setColor(urgent ? '#ff5050' : '#ffe066');
   }
 
   private drawHpBar(dt: number): void {

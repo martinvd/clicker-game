@@ -1435,6 +1435,93 @@ class SoundEngine {
     this.knock(v.o, v.t + 0.07, 260, 0.6, 5);
   }
 
+  // =====================================================================
+  // Sore spots and boss tricks
+  // =====================================================================
+
+  /** A sore spot lights up on the neighbor: a small rising ping so you look up. */
+  soreSpotAppear(x: number): void {
+    if (!this.gate('soreAppear', 200)) return;
+    const v = this.out(x, 0.35, 0.35, 0.25, true);
+    if (!v) return;
+    this.tone(v.o, v.t, { f: 1250, f1: 1900, d: 0.16, g: 0.22, type: 'sine' });
+    this.tone(v.o, v.t + 0.07, { f: 2500, d: 0.12, g: 0.1, type: 'sine' });
+  }
+
+  /** You clicked a sore spot: a juicy smack, higher with every hit in a row. */
+  soreSpotHit(x: number, streak: number): void {
+    const v = this.out(x, 0.6, 0.9, 0.2, true);
+    if (!v) return;
+    const { o, t } = v;
+    const up = Math.pow(1.12, Math.min(6, streak));
+    this.thump(o, t, 80, 0.16, 0.9, 5);
+    this.burst(o, t, { type: 'highpass', f: 2200, d: 0.025, g: 0.9 });
+    this.burst(o, t, { f: 1100, q: 1.4, d: 0.08, g: 0.7 });
+    this.tone(o, t + 0.03, { f: 880 * up, d: 0.22, g: 0.18, type: 'triangle' });
+    this.tone(o, t + 0.03, { f: 1320 * up, d: 0.18, g: 0.1, type: 'sine' });
+  }
+
+  /** A whack on the metal bin lid; `last` sends it flying with a bigger clang. */
+  lidClang(x: number, last = false): void {
+    const v = this.out(x, last ? 1.2 : 0.7, last ? 1 : 0.8, 0.35, true);
+    if (!v) return;
+    const { o, t } = v;
+    this.burst(o, t, { type: 'highpass', f: 2500, d: 0.02, g: 0.8 });
+    for (const [f, g] of [[523, 0.22], [1187, 0.14], [1873, 0.1], [2741, 0.06]] as const) {
+      this.tone(o, t, { f: f * (last ? 0.9 : 1), d: last ? 0.9 : 0.5, g, type: 'sine' });
+    }
+    if (last) this.whoosh(x, 0.4, 0.4, 600, 1600);
+  }
+
+  /** A garden gnome smashed to bits. */
+  gnomeSmash(x: number): void {
+    if (!this.gate('gnome', 40)) return;
+    const v = this.out(x, 0.6, 0.8, 0.2, true);
+    if (!v) return;
+    const { o, t } = v;
+    this.burst(o, t, { type: 'highpass', f: 3000, d: 0.03, g: 0.9 });
+    this.grains(o, t + 0.01, 0.3, 16, 2000, 6000, 0.35, 4);
+    this.thump(o, t, 120, 0.08, 0.5, 2);
+  }
+
+  /** A gnome pops up out of the lawn. */
+  gnomePop(x: number): void {
+    if (!this.gate('gnomePop', 60)) return;
+    const v = this.out(x, 0.25, 0.4, 0.1);
+    if (!v) return;
+    this.tone(v.o, v.t, { f: 300, f1: 700, d: 0.1, g: 0.3, type: 'sine' });
+    this.burst(v.o, v.t, { type: 'lowpass', f: 500, d: 0.06, g: 0.4 });
+  }
+
+  /** An end boss stands up: a low brass stab and a drum hit. */
+  bossIntro(): void {
+    const v = this.out(undefined, 2, 0.9, 0.5, true);
+    if (!v) return;
+    const { o, t } = v;
+    this.thump(o, t, 40, 0.9, 1.1, 8);
+    for (const [f, dt] of [[98, 0], [147, 0], [196, 0.02], [92, 0.45], [138, 0.45], [185, 0.47]] as const) {
+      this.tone(o, t + dt, { f, a: 0.03, d: 0.9, g: 0.12, type: 'sawtooth', drive: 3 });
+    }
+    this.thump(o, t + 0.45, 38, 0.9, 1, 8);
+  }
+
+  /** The boss clock runs out: a dull double gong. */
+  timeUp(): void {
+    const v = this.out(undefined, 1.6, 0.8, 0.4, true);
+    if (!v) return;
+    for (const dt of [0, 0.35]) {
+      this.tone(v.o, v.t + dt, { f: 110, d: 1, g: 0.35, type: 'triangle' });
+      this.tone(v.o, v.t + dt, { f: 233, d: 0.7, g: 0.15, type: 'sine' });
+    }
+  }
+
+  /** The last seconds on the boss clock. */
+  tick(urgent: boolean): void {
+    const v = this.out(undefined, 0.1, 0.35, 0, true);
+    if (!v) return;
+    this.knock(v.o, v.t, urgent ? 1800 : 1300, 0.35, 8);
+  }
+
   /** Can't afford it: a dull dead thunk. */
   deny(): void {
     if (!this.gate('deny', 120)) return;

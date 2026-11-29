@@ -322,6 +322,12 @@ export class Effects {
     this.dust(x, y + 10, 10);
   }
 
+  /** Something breaks into pieces: a smashed gnome, a knocked-away lid. */
+  shatter(x: number, y: number, tints: number[], count = 12): void {
+    this.shards.setParticleTint(tints);
+    this.shards.explode(count, x, y);
+  }
+
   shockwave(x: number, y: number, color: number): void {
     this.onGroundImpact?.(x, y, 150);
     this.ring(x, y, color, 0.3, 4.2, 520, 0.35);

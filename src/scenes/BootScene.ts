@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { createEncounterTextures } from '../art/encounterArt';
 import { createFxTextures } from '../art/fxArt';
 import { createGardenTextures } from '../art/gardenArt';
 import { createIconTextures } from '../art/iconArt';
@@ -40,6 +41,7 @@ export class BootScene extends Phaser.Scene {
     createGardenTextures(this);
     createStreetTextures(this);
     createIconTextures(this);
+    createEncounterTextures(this);
 
     this.scene.start('Battle');
     this.scene.launch('UI');

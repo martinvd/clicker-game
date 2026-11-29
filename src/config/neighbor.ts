@@ -1,3 +1,5 @@
+import { applyEncounter, encounterOf } from './encounters';
+
 /**
  * The bad neighbor. Every time he is evicted a tougher, angrier version stands up.
  * Stats scale geometrically with his level; his look escalates through `NeighborLook`.
@@ -101,7 +103,12 @@ const PROJECTILES: ProjectileKind[] = ['slipper', 'gnome', 'can', 'brick', 'fire
 
 export const neighborOutfit = (level: number) => Math.min(5, Math.floor((level - 1) / 3)) as NeighborLook['outfit'];
 
+/** This level's neighbor, with his boss or trait applied. */
 export function neighborStats(level: number): NeighborStats {
+  return applyEncounter(baseNeighborStats(level), encounterOf(level));
+}
+
+function baseNeighborStats(level: number): NeighborStats {
   const n = level - 1;
   const maxHp = Math.round(270 * Math.pow(1.72, n));
   const throwDamage = Math.round(9 * Math.pow(1.42, n));

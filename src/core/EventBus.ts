@@ -18,6 +18,8 @@ export interface GameEvents {
   'dogs:count': { alive: number; max: number };
   /** The time of day (hour 0..24) or the weather changed. Sent every ten game minutes. */
   'world:changed': { hour: number; weather: 'clear' | 'cloudy' | 'rain' | 'storm' };
+  /** The boss clock. msLeft is -1 when the neighbor is no boss and there is no clock. */
+  'encounter:timer': { msLeft: number; totalMs: number };
   'banner': { title: string; subtitle?: string; color: number };
 }
 
