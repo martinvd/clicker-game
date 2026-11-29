@@ -17,10 +17,12 @@ import { NeighborYard } from '../entities/NeighborYard';
 import { Projectile } from '../entities/Projectile';
 import { ShedCat } from '../entities/ShedCat';
 import { DEBUG, exposeForDev } from '../debug';
+import { Atmosphere, HOUSE_POS } from '../fx/Atmosphere';
 import { DEPTH, Effects } from '../fx/Effects';
 import { installSmoothShake } from '../fx/motion';
 import type { BattleContext } from '../systems/BattleContext';
 import { FrenzySystem } from '../systems/FrenzySystem';
+import { WorldClock } from '../systems/WorldClock';
 
 /** How long a thrown brick keeps lying on the lawn. */
 const BRICK_LINGER_MS = 6000;
@@ -43,6 +45,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   yard!: NeighborYard;
   cat: ShedCat | null = null;
   intermission = false;
+  world!: WorldClock;
 
   private kennels: Kennel[] = [];
   private projectiles: Projectile[] = [];
@@ -53,6 +56,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private neighborRaging = false;
   private windowGlow!: Phaser.GameObjects.Image;
   private clouds: Phaser.GameObjects.Image[] = [];
+  private atmosphere!: Atmosphere;
   private lastDogCount = -1;
   private slowmo = { factor: 1, realMsLeft: 0 };
 
@@ -72,6 +76,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.cat = null;
     this.fx = new Effects(this);
     this.frenzy = new FrenzySystem(this.state);
+    this.world = new WorldClock(this.state.events);
 
     this.buildBackdrop();
     this.yard = new NeighborYard(this, this.fx);
@@ -154,6 +159,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.yard.update(dt);
     this.neighbor?.update(dt, this);
     this.updateProjectiles(dt);
+    this.world.update(realDt);
+    this.atmosphere.update(realDt);
     this.updateAmbience(realDt);
 
     const aliveCount = this.dogs.filter((d) => d.alive).length;
@@ -404,17 +411,19 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private buildBackdrop(): void {
     this.add.image(0, 0, SCENERY.sky).setOrigin(0).setDepth(DEPTH.backdrop);
     this.rageOverlay = this.add.rectangle(0, 0, GAME_WIDTH, LAWN.top, 0x8a0018, 1).setOrigin(0).setDepth(DEPTH.backdrop + 1).setAlpha(0).setBlendMode(Phaser.BlendModes.MULTIPLY);
+    this.clouds = [];
     for (let i = 0; i < 4; i++) {
       const c = this.add.image(Phaser.Math.Between(0, GAME_WIDTH), 60 + i * 55, SCENERY.cloud).setDepth(DEPTH.backdrop + 2).setAlpha(0.5 + i * 0.1).setScale(0.8 + i * 0.2);
       c.setData('speed', 6 + i * 5);
       this.clouds.push(c);
     }
-    this.add.image(1160, LAWN.top - 330 + 18, SCENERY.house).setOrigin(0).setDepth(DEPTH.backdrop + 3);
-    this.windowGlow = this.add.image(1160 + 130, LAWN.top - 330 + 18 + 205, SCENERY.windowGlow).setBlendMode(Phaser.BlendModes.ADD).setTint(0x4dffb0).setDepth(DEPTH.backdrop + 4).setScale(1.6);
+    this.add.image(HOUSE_POS.x, HOUSE_POS.y, SCENERY.house).setOrigin(0).setDepth(DEPTH.backdrop + 3);
+    this.windowGlow = this.add.image(HOUSE_POS.x + 130, HOUSE_POS.y + 205, SCENERY.windowGlow).setBlendMode(Phaser.BlendModes.ADD).setTint(0x4dffb0).setDepth(DEPTH.backdrop + 4).setScale(1.6);
     this.add.image(0, LAWN.top - 40, SCENERY.ground).setOrigin(0).setDepth(DEPTH.backdrop + 5);
     this.add.image(1075, LAWN.top + 34, SCENERY.sign).setOrigin(0.5, 1).setScale(0.5).setDepth(LAWN.top + 34);
+    this.atmosphere = new Atmosphere(this, this.world, this.clouds);
 
-    // Fireflies drifting over our lawn.
+    // Fireflies drifting over our lawn, at night when it is dry.
     this.add.particles(0, 0, FX.spark, {
       x: { min: 0, max: 900 },
       y: { min: LAWN.top - 120, max: LAWN.bottom },
@@ -422,7 +431,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
       speedX: { min: -12, max: 12 },
       speedY: { min: -14, max: 6 },
       scale: { start: 0.5, end: 0.2 },
-      alpha: { onEmit: () => 0, onUpdate: (_p, _k, t) => Math.sin(t * Math.PI) * (0.5 + 0.5 * Math.sin(t * 40)) },
+      alpha: { onEmit: () => 0, onUpdate: (_p, _k, t) => Math.sin(t * Math.PI) * (0.5 + 0.5 * Math.sin(t * 40)) * this.atmosphere.fireflies },
       tint: [0xe6ff8a, 0xfff3a0],
       frequency: 260,
       blendMode: Phaser.BlendModes.ADD,

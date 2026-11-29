@@ -690,7 +690,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       const inSplash = Math.hypot(dog.x - endX, dog.y - 30 - endY) < HOSE_SPLASH_RADIUS;
       if (!inJet && !inSplash) continue;
       // Every dog it hits gets blasted well back across the lawn.
-      dog.soak(this.stats.hoseDps * dt, this.stats.hosePushSpeed, ctx);
+      dog.soak(this.stats.hoseDps * dt * ctx.world.hoseFactor, this.stats.hosePushSpeed * ctx.world.hoseFactor, ctx);
       if (splashNow) ctx.fx.waterSplash(dog.x + 10, dog.y - 30, angleDeg, 3);
     }
   }

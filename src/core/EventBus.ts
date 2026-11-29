@@ -16,6 +16,8 @@ export interface GameEvents {
   /** A kennel fell apart; `kennels` is how many are left (counting the free first one). */
   'kennel:collapsed': { kennels: number };
   'dogs:count': { alive: number; max: number };
+  /** The time of day (hour 0..24) or the weather changed. Sent every ten game minutes. */
+  'world:changed': { hour: number; weather: 'clear' | 'cloudy' | 'rain' | 'storm' };
   'banner': { title: string; subtitle?: string; color: number };
 }
 
