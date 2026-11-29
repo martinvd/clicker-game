@@ -389,6 +389,12 @@ export class Effects {
     this.floatText(x, y, crit ? `${formatNumber(amount)}!` : formatNumber(amount), crit ? '#ffe066' : '#ffffff', crit ? 34 : 20, crit);
   }
 
+  /** A dog's little remark ("snuf", "zzz"): small and soft, and skipped when the screen is already busy with text. */
+  emote(x: number, y: number, text: string, color = '#fff7ea'): void {
+    if (this.activeTexts > 14) return;
+    this.floatText(x, y, text, color, 17);
+  }
+
   floatText(x: number, y: number, text: string, color: string, size: number, punch = false): void {
     const t = this.textPool.pop() ?? this.scene.add.text(0, 0, '', { fontFamily: FONT, fontStyle: 'bold' }).setOrigin(0.5).setDepth(DEPTH.text);
     this.activeTexts++;
