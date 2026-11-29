@@ -50,27 +50,27 @@ export const UPGRADES: readonly UpgradeDef[] = [
     effect: (l) => `${l + 1} → ${l + 2} honden per keer`,
   },
   {
-    id: 'breeding', name: 'Turbohok', blurb: 'Hokken sturen sneller honden', color: 0x5cc8ff, maxLevel: 18,
+    id: 'breeding', name: 'Snellere Hokken', blurb: 'Hokken sturen sneller honden', color: 0x5cc8ff, maxLevel: 18,
     cost: geometric(45, 1.62),
     effect: (l) => `${secs(breedingCooldownMs(l))} → ${secs(breedingCooldownMs(l + 1))} wachttijd`,
   },
   {
-    id: 'food', name: 'Speciaal Voer', blurb: 'Luxe brokken. Hardere beten.', color: 0xff6b6b, maxLevel: Infinity,
+    id: 'food', name: 'Bijtkracht', blurb: 'Luxe brokken. Hardere beten.', color: 0xff6b6b, maxLevel: Infinity,
     cost: geometric(25, 1.56),
     effect: (l) => `+${pct(0.3 * l)} → +${pct(0.3 * (l + 1))} bijtschade`,
   },
   {
-    id: 'fur', name: 'Dikke Vacht', blurb: 'Vliegende sloffen? Geen probleem.', color: 0xc39bff, maxLevel: Infinity,
+    id: 'fur', name: 'Meer Leven', blurb: 'Vliegende sloffen? Geen probleem.', color: 0xc39bff, maxLevel: Infinity,
     cost: geometric(30, 1.56),
     effect: (l) => `+${pct(0.35 * l)} → +${pct(0.35 * (l + 1))} hondenleven`,
   },
   {
-    id: 'teeth', name: 'Scherpe Tanden', blurb: 'Keiharde voltreffers', color: 0xffe066, maxLevel: 14,
+    id: 'teeth', name: 'Voltreffers', blurb: 'Keiharde voltreffers', color: 0xffe066, maxLevel: 14,
     cost: geometric(140, 1.85),
     effect: (l) => `${pct(critChance(l))} → ${pct(critChance(l + 1))} kans op voltreffer`,
   },
   {
-    id: 'zoomies', name: 'Zoomies', blurb: 'Sneller rennen, sneller bijten', color: 0x4dd6c4, maxLevel: 15,
+    id: 'zoomies', name: 'Snellere Honden', blurb: 'Sneller rennen, sneller bijten', color: 0x4dd6c4, maxLevel: 15,
     cost: geometric(80, 1.72),
     effect: (l) => `+${pct(0.12 * l)} → +${pct(0.12 * (l + 1))} snelheid`,
   },
@@ -83,7 +83,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
         : `${secs(frenzyDurationMs(l))} elke ${secs(frenzyIntervalMs(l), 0)} → ${secs(frenzyDurationMs(l + 1))} elke ${secs(frenzyIntervalMs(l + 1), 0)}`,
   },
   {
-    id: 'hoarder', name: 'Bottenjager', blurb: 'Graaf extra buit op', color: 0xf4e3c1, maxLevel: Infinity,
+    id: 'hoarder', name: 'Meer Botten', blurb: 'Graaf extra buit op', color: 0xf4e3c1, maxLevel: Infinity,
     cost: geometric(260, 2.1),
     effect: (l) => `+${pct(0.25 * l)} → +${pct(0.25 * (l + 1))} botten`,
   },
