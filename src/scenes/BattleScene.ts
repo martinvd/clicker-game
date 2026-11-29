@@ -239,7 +239,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
       this.time.delayedCall(i * 90, () => {
         const breed = this.state.stats.breed;
         this.ensureBreedTextures(breed.tier);
-        const dog = new Dog(this, kennel.doorX + Phaser.Math.Between(-6, 6), kennel.doorY + Phaser.Math.Between(-2, 4), breed, this.state.stats.mods.hp);
+        const dog = new Dog(this, kennel.doorX + Phaser.Math.Between(-6, 6), kennel.doorY + Phaser.Math.Between(-2, 4), breed, this.state.stats.mods.hp, this.dogs.filter((d) => d.alive).map((d) => d.dogName));
         this.dogs.push(dog);
         if (breed.trail === 'embers') this.fx.flameBurst(dog.x, dog.y - 20, 6);
       });
