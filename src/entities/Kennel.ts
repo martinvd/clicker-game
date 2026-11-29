@@ -7,6 +7,8 @@ import { DEPTH, FONT } from '../fx/Effects';
 
 /** Below this the kennel counts as good as new: no wear bar, nothing to repair. */
 export const WEAR_VISIBLE = 0.05;
+/** Condition levels at which a short reminder pops up above the kennel, once each. */
+const HINT_AT = [0.2, 0.08];
 const CREAK_WORDS = ['KRAAK!', 'KRIEP!', 'KRAK!'];
 
 /**
@@ -22,6 +24,9 @@ export class Kennel extends Phaser.GameObjects.Container {
   private collapsing = false;
   private hovered = false;
   private creakMs = 2000;
+  /** How many of the HINT_AT reminders have been shown since the last repair. */
+  private hintsShown = 0;
+  private readonly hint: Phaser.GameObjects.Text;
   private readonly house: Phaser.GameObjects.Image;
   private readonly worn1: Phaser.GameObjects.Image;
   private readonly worn2: Phaser.GameObjects.Image;
@@ -57,11 +62,20 @@ export class Kennel extends Phaser.GameObjects.Container {
     const bone = scene.add.image(-92, -10, FX.bone).setScale(0.42);
     this.tipText = scene.add.text(-70, -10, '', { fontFamily: FONT, fontSize: '18px', color: '#ffe066' }).setOrigin(0, 0.5);
     this.tipHint = scene.add.text(0, 14, '', { fontFamily: FONT, fontSize: '12px', color: '#ffffff' }).setOrigin(0.5);
+    this.hint = scene.add
+      .text(x, y - 150, 'Bijna kapot · klik om op te knappen', { fontFamily: FONT, fontSize: '14px', color: '#ffe9c2' })
+      .setOrigin(0.5)
+      .setStroke('#1a0a14', 4)
+      .setDepth(DEPTH.text - 2)
+      .setAlpha(0);
     this.tip = scene.add.container(x, y - 168, [bg, bone, this.tipText, this.tipHint]).setDepth(DEPTH.text - 1).setVisible(false);
     this.house.setInteractive({ useHandCursor: true });
     this.house.on('pointerover', () => (this.hovered = true));
     this.house.on('pointerout', () => (this.hovered = false));
-    this.once(Phaser.GameObjects.Events.DESTROY, () => this.tip.destroy());
+    this.once(Phaser.GameObjects.Events.DESTROY, () => {
+      this.tip.destroy();
+      this.hint.destroy();
+    });
     this.showWear();
     // Stagger kennels so they do not all fire on the same frame.
     this.charge = index * 0.23;
@@ -98,6 +112,11 @@ export class Kennel extends Phaser.GameObjects.Container {
   wearOut(dtMs: number, fullMs: number): boolean {
     if (this.collapsing) return false;
     this.wear = Math.min(1, this.wear + dtMs / fullMs);
+    // Nearly broken: a short, quiet reminder, once at each threshold.
+    if (this.hintsShown < HINT_AT.length && 1 - this.wear <= HINT_AT[this.hintsShown]) {
+      this.hintsShown++;
+      this.showHint();
+    }
     // Badly worn: it creaks and wobbles now and then, as a warning.
     if (this.wear > 0.75) {
       this.creakMs -= dtMs;
@@ -110,9 +129,20 @@ export class Kennel extends Phaser.GameObjects.Container {
     return this.wear >= 1;
   }
 
+  private showHint(): void {
+    const h = this.hint;
+    this.scene.tweens.killTweensOf(h);
+    h.setAlpha(0).setY(this.y - 140);
+    this.scene.tweens.add({ targets: h, alpha: 0.9, y: this.y - 150, duration: 300, ease: 'Quad.easeOut' });
+    this.scene.tweens.add({ targets: h, alpha: 0, delay: 2600, duration: 500 });
+  }
+
   /** Fixed up: good as new. */
   repair(): void {
     this.wear = 0;
+    this.hintsShown = 0;
+    this.scene.tweens.killTweensOf(this.hint);
+    this.hint.setAlpha(0);
     this.showWear();
     const parts = [this.house, this.worn1, this.worn2];
     this.scene.tweens.killTweensOf(parts);
@@ -125,6 +155,7 @@ export class Kennel extends Phaser.GameObjects.Container {
     this.collapsing = true;
     this.hovered = false;
     this.tip.setVisible(false);
+    this.hint.setAlpha(0);
     this.house.disableInteractive();
     this.ring.setVisible(false);
     this.doorGlow.setVisible(false);
