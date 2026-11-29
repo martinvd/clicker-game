@@ -26,11 +26,20 @@ export class UIScene extends Phaser.Scene {
     new ClockBadge(this, state, 14, HUD_HEIGHT + 24);
     const banner = new Banner(this, 230);
     state.events.on('banner', ({ title, subtitle, color }) => banner.show(title, subtitle, color));
-    new GameMenu(this, 1210, 39, () => {
-      state.wipe();
-      // Let the crash of the old kennels ring out for a moment, then start over from scratch.
-      window.setTimeout(() => window.location.reload(), 400);
-    });
+    new GameMenu(
+      this,
+      state,
+      1210,
+      39,
+      () => {
+        state.wipe();
+        // Let the crash of the old kennels ring out for a moment, then start over from scratch.
+        window.setTimeout(() => window.location.reload(), 400);
+      },
+      () => {
+        if (state.moveOut()) window.setTimeout(() => window.location.reload(), 500);
+      },
+    );
   }
 
   update(time: number, delta: number): void {

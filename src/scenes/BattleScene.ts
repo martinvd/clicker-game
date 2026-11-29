@@ -7,6 +7,7 @@ import { projectileKey } from '../art/neighborArt';
 import { SCENERY } from '../art/sceneryArt';
 import { BREEDS } from '../config/breeds';
 import { encounterOf } from '../config/encounters';
+import { BOX_BONUS, MOVE_FROM_LEVEL } from '../config/moving';
 import { GAME_HEIGHT, GAME_WIDTH, KENNEL_SLOTS, LAWN, NEIGHBOR_POS, PANEL_TOP } from '../config/layout';
 import { UPGRADE_BY_ID, type UpgradeId } from '../config/upgrades';
 import { formatNumber } from '../core/format';
@@ -98,6 +99,18 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.bindEvents();
 
     this.time.addEvent({ delay: 10_000, loop: true, callback: () => this.state.save() });
+    if (this.state.justMoved) {
+      this.time.delayedCall(2600, () => {
+        const s = this.state;
+        s.events.emit('banner', {
+          title: 'NIEUW HUIS!',
+          subtitle: `${s.boxes} verhuisdozen · +${Math.round(BOX_BONUS * 100 * s.boxes)}% bijtkracht, leven en botten`,
+          color: 0x8cff7a,
+        });
+        sfx.boxDrop(GAME_WIDTH / 2);
+        s.settleIn();
+      });
+    }
     exposeForDev('battle', this);
     exposeForDev('Dog', Dog);
     exposeForDev('BREEDS', BREEDS);
@@ -323,6 +336,11 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     n.die(this, () => {
       this.neighbor = null;
       this.state.advanceNeighbor();
+      if (this.state.neighborLevel === MOVE_FROM_LEVEL) {
+        this.time.delayedCall(3200, () =>
+          this.state.events.emit('banner', { title: 'VERHUIZEN KAN!', subtitle: `Pak je dozen in het menu: +${this.state.boxesForMove} verhuisdozen`, color: 0x8cff7a }),
+        );
+      }
       this.time.delayedCall(1100, () => this.spawnNeighbor());
     });
   }

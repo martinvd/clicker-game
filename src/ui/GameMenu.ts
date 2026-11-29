@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio/Sfx';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config/layout';
+import { BOX_BONUS, MOVE_FROM_LEVEL } from '../config/moving';
+import type { GameState } from '../core/GameState';
 import { SoundControl } from './SoundControl';
 import { BODY_FONT, COLORS, UI_FONT } from './theme';
 
@@ -20,9 +22,15 @@ export class GameMenu {
   private nextY: number;
   private open = false;
   private confirm: Phaser.GameObjects.Container | null = null;
+  private readonly restartConfirm: Phaser.GameObjects.Container;
+  private readonly moveConfirm: Phaser.GameObjects.Container;
+  private readonly moveBody: Phaser.GameObjects.Text;
+  private readonly moveLabel: Phaser.GameObjects.Text;
+  private readonly state: GameState;
 
-  constructor(scene: Phaser.Scene, buttonX: number, buttonY: number, onRestart: () => void) {
+  constructor(scene: Phaser.Scene, state: GameState, buttonX: number, buttonY: number, onRestart: () => void, onMove: () => void) {
     this.scene = scene;
+    this.state = state;
     this.makeMenuButton(buttonX, buttonY);
 
     this.overlay = scene.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x05020a, 0.7).setOrigin(0).setDepth(900).setVisible(false).setInteractive();
@@ -40,14 +48,29 @@ export class GameMenu {
     new SoundControl(scene, this.panel, 36, this.nextY);
     this.nextY += 70;
     this.addButton('VERDER SPELEN', () => this.close());
-    this.addButton('OPNIEUW BEGINNEN', () => this.showConfirm(), 0x3a1020, 0xff8fa8);
-    this.buildRestartConfirm(() => {
-      sfx.kennelCollapse(GAME_WIDTH / 2);
-      onRestart();
+    this.moveLabel = this.addButton('VERHUIZEN', () => this.state.canMove && this.showConfirm(this.moveConfirm), 0x1c2e1a, 0x8cff7a);
+    this.addButton('OPNIEUW BEGINNEN', () => this.showConfirm(this.restartConfirm), 0x3a1020, 0xff8fa8);
+    this.restartConfirm = this.buildConfirm(
+      'OPNIEUW BEGINNEN?',
+      '#ff8fa8',
+      0xff5c7a,
+      0x3a1020,
+      'Al je botten, upgrades, hokken, levels en verhuisdozen\nben je kwijt. Dit kun je niet ongedaan maken.',
+      'JA, ALLES WISSEN',
+      0x9a1630,
+      () => {
+        sfx.kennelCollapse(GAME_WIDTH / 2);
+        onRestart();
+      },
+    );
+    this.moveConfirm = this.buildConfirm('VERHUIZEN?', '#9dff8a', 0x8cff7a, 0x15301a, '', 'JA, VERHUIZEN!', 0x2f7a22, () => {
+      sfx.boxDrop(GAME_WIDTH / 2);
+      onMove();
     });
+    this.moveBody = this.moveConfirm.list[3] as Phaser.GameObjects.Text;
 
     scene.input.keyboard?.on('keydown-ESC', () => {
-      if (this.confirm?.visible) this.hideConfirm();
+      if (this.confirm) this.hideConfirm();
       else if (this.open) this.close();
       else this.show();
     });
@@ -55,11 +78,30 @@ export class GameMenu {
     this.layout();
   }
 
-  /** Add a full-width button to the menu. */
-  addButton(label: string, onClick: () => void, color: number = COLORS.cardBg, edge = 0xffd23f): void {
-    this.panel.add(this.makeButton(36, this.nextY, PANEL_W - 72, label, onClick, color, edge));
+  /** Add a full-width button to the menu. Returns its label, so it can be changed later. */
+  addButton(label: string, onClick: () => void, color: number = COLORS.cardBg, edge = 0xffd23f): Phaser.GameObjects.Text {
+    const parts = this.makeButton(36, this.nextY, PANEL_W - 72, label, onClick, color, edge);
+    this.panel.add(parts);
     this.nextY += ROW_H;
     this.layout();
+    return parts[1] as Phaser.GameObjects.Text;
+  }
+
+  /** The move button says what you would get, or from which level it opens up. */
+  private refreshMove(): void {
+    const s = this.state;
+    if (!s.canMove) {
+      this.moveLabel.setText(`VERHUIZEN · VANAF NIV ${MOVE_FROM_LEVEL}`).setAlpha(0.55);
+      return;
+    }
+    this.moveLabel.setText(`VERHUIZEN · +${s.boxesForMove} DOZEN`).setAlpha(1);
+    const now = Math.round(BOX_BONUS * 100 * s.boxes);
+    const after = Math.round(BOX_BONUS * 100 * (s.boxes + s.boxesForMove));
+    this.moveBody.setText(
+      `Je begint opnieuw bij niveau 1, zonder botten en upgrades.\n` +
+        `Je neemt ${s.boxesForMove} verhuisdozen mee (nu ${s.boxes}).\n` +
+        `Bonus op bijtkracht, hondenleven en botten:\n+${now}% → +${after}%, voor altijd.`,
+    );
   }
 
   /** A rounded button at local (x = left edge, y = centre). */
@@ -88,38 +130,49 @@ export class GameMenu {
     return [g, text, hit];
   }
 
-  /** Ask before wiping everything: a second panel over the menu. */
-  private buildRestartConfirm(onConfirm: () => void): void {
-    const w = 520;
-    const h = 250;
+  /** A second panel over the menu that asks before doing something big. */
+  private buildConfirm(
+    titleText: string,
+    titleColor: string,
+    edge: number,
+    fill: number,
+    bodyText: string,
+    yesLabel: string,
+    yesColor: number,
+    onConfirm: () => void,
+  ): Phaser.GameObjects.Container {
+    const w = 560;
+    const h = 290;
     const c = this.scene.add.container(GAME_WIDTH / 2 - w / 2, GAME_HEIGHT / 2 - h / 2).setDepth(903).setVisible(false);
     const bg = this.scene.add.graphics();
     bg.fillStyle(0x000000, 0.55);
     bg.fillRoundedRect(6, 10, w, h, 18);
-    bg.fillGradientStyle(0x3a1020, 0x3a1020, 0x1a0812, 0x1a0812, 1);
+    bg.fillGradientStyle(fill, fill, 0x12080e, 0x12080e, 1);
     bg.fillRoundedRect(0, 0, w, h, 18);
-    bg.lineStyle(3, 0xff5c7a, 0.85);
+    bg.lineStyle(3, edge, 0.85);
     bg.strokeRoundedRect(0, 0, w, h, 18);
     const blocker = this.scene.add.zone(0, 0, w, h).setOrigin(0).setInteractive();
-    const title = this.scene.add.text(w / 2, 46, 'OPNIEUW BEGINNEN?', { fontFamily: UI_FONT, fontSize: '28px', color: '#ff8fa8' }).setOrigin(0.5).setStroke(COLORS.outline, 7);
+    const title = this.scene.add.text(w / 2, 46, titleText, { fontFamily: UI_FONT, fontSize: '28px', color: titleColor }).setOrigin(0.5).setStroke(COLORS.outline, 7);
     const body = this.scene.add
-      .text(w / 2, 104, 'Al je botten, upgrades, hokken en levels\nben je kwijt. Dit kun je niet ongedaan maken.', { fontFamily: BODY_FONT, fontSize: '17px', color: COLORS.text, fontStyle: 'bold', align: 'center' })
+      .text(w / 2, 136, bodyText, { fontFamily: BODY_FONT, fontSize: '17px', color: COLORS.text, fontStyle: 'bold', align: 'center', lineSpacing: 4 })
       .setOrigin(0.5);
     const bw = (w - 36 * 2 - 16) / 2;
     c.add([bg, blocker, title, body]);
-    c.add(this.makeButton(36, 190, bw, 'ANNULEREN', () => this.hideConfirm(), COLORS.cardBg));
-    c.add(this.makeButton(36 + bw + 16, 190, bw, 'JA, ALLES WISSEN', onConfirm, 0x9a1630, 0xff8fa8));
-    this.confirm = c;
+    c.add(this.makeButton(36, 236, bw, 'ANNULEREN', () => this.hideConfirm(), COLORS.cardBg));
+    c.add(this.makeButton(36 + bw + 16, 236, bw, yesLabel, onConfirm, yesColor, edge));
+    return c;
   }
 
-  private showConfirm(): void {
+  private showConfirm(c: Phaser.GameObjects.Container): void {
+    this.confirm = c;
     this.panel.setVisible(false);
-    this.confirm?.setVisible(true).setAlpha(0);
-    this.scene.tweens.add({ targets: this.confirm, alpha: 1, duration: 140 });
+    c.setVisible(true).setAlpha(0);
+    this.scene.tweens.add({ targets: c, alpha: 1, duration: 140 });
   }
 
   private hideConfirm(): void {
     this.confirm?.setVisible(false);
+    this.confirm = null;
     if (this.open) this.panel.setVisible(true);
   }
 
@@ -130,6 +183,7 @@ export class GameMenu {
   show(): void {
     if (this.open) return;
     this.open = true;
+    this.refreshMove();
     this.overlay.setVisible(true).setAlpha(0);
     this.panel.setVisible(true).setAlpha(0);
     this.scene.tweens.add({ targets: this.overlay, alpha: 1, duration: 140 });
@@ -141,6 +195,7 @@ export class GameMenu {
     if (!this.open) return;
     this.open = false;
     this.confirm?.setVisible(false);
+    this.confirm = null;
     this.overlay.setVisible(false);
     this.panel.setVisible(false);
     if (this.scene.scene.isPaused('Battle')) this.scene.scene.resume('Battle');
