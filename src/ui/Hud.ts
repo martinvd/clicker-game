@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { FX } from '../art/fxArt';
 import { BONE_COUNTER_POS, GAME_WIDTH, HUD_HEIGHT } from '../config/layout';
 import { encounterOf } from '../config/encounters';
+import { BOX_BONUS } from '../config/moving';
 import { neighborStats } from '../config/neighbor';
 import { formatNumber } from '../core/format';
 import type { GameState } from '../core/GameState';
@@ -70,6 +71,13 @@ export class Hud {
       .setOrigin(0, 0.5)
       .setPadding(6, 2, 6, 2);
     this.hpBar = scene.add.graphics();
+    // Moving boxes from earlier houses, under the clock: only once you have moved.
+    if (state.boxes > 0) {
+      scene.add
+        .text(16, HUD_HEIGHT + 56, `VERHUISDOZEN ${state.boxes} · +${Math.round(BOX_BONUS * 100 * state.boxes)}%`, { fontFamily: UI_FONT, fontSize: '13px', color: '#b8f5a8' })
+        .setOrigin(0, 0.5)
+        .setStroke(COLORS.outline, 4);
+    }
     // The boss clock, hanging under the HUD while an end boss is up.
     this.clockBar = scene.add.graphics();
     this.clockText = scene.add

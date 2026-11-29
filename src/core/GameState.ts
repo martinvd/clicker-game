@@ -1,4 +1,5 @@
 import { UPGRADES, UPGRADE_BY_ID, type UpgradeId } from '../config/upgrades';
+import { boxesFor, MOVE_FROM_LEVEL } from '../config/moving';
 import { neighborStats } from '../config/neighbor';
 import { EventBus } from './EventBus';
 import { deriveStats, type ArmyStats, type UpgradeLevels } from './stats';
@@ -12,6 +13,12 @@ interface SaveData {
   neighborLevel: number;
   kennelWear?: number[];
   kennelSlots?: number[];
+  /** Moving boxes taken along from earlier houses. */
+  boxes?: number;
+  moves?: number;
+  bestLevel?: number;
+  /** Set right after a move, so the new house can welcome you once. */
+  justMoved?: boolean;
 }
 
 /**
@@ -28,11 +35,18 @@ export class GameState {
   kennelWear: number[] = [];
   /** Which yard slot each of those kennels stands on, so a reload puts them back where they were. */
   kennelSlots: number[] = [];
+  /** Moving boxes (verhuisdozen): a permanent bonus, kept when you move. */
+  boxes = 0;
+  moves = 0;
+  /** The highest neighbor level ever reached, over all houses. */
+  bestLevel = 1;
+  /** True for the first session in a new house. */
+  justMoved = false;
   readonly levels: UpgradeLevels = Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as UpgradeLevels;
 
   /** Set once the player restarts: from then on nothing may write the old game back. */
   private wiped = false;
-  private cachedStats: ArmyStats = deriveStats(this.levels);
+  private cachedStats: ArmyStats = deriveStats(this.levels, 0);
 
   get stats(): ArmyStats {
     return this.cachedStats;
@@ -58,7 +72,7 @@ export class GameState {
     if (!this.canAfford(id)) return false;
     const cost = this.costOf(id);
     this.levels[id] += 1;
-    this.cachedStats = deriveStats(this.levels);
+    this.cachedStats = deriveStats(this.levels, this.boxes);
     this.addBones(-cost);
     this.events.emit('upgrade:purchased', { id, level: this.levels[id] });
     this.save();
@@ -93,7 +107,7 @@ export class GameState {
     this.kennelSlots.splice(index, 1);
     if (this.levels.kennel > 0) {
       this.levels.kennel -= 1;
-      this.cachedStats = deriveStats(this.levels);
+      this.cachedStats = deriveStats(this.levels, this.boxes);
       this.events.emit('kennel:collapsed', { kennels: this.cachedStats.kennels });
     }
     this.save();
@@ -101,6 +115,7 @@ export class GameState {
 
   advanceNeighbor(): void {
     this.neighborLevel += 1;
+    this.bestLevel = Math.max(this.bestLevel, this.neighborLevel);
     this.save();
   }
 
@@ -113,6 +128,10 @@ export class GameState {
       neighborLevel: this.neighborLevel,
       kennelWear: this.kennelWear,
       kennelSlots: this.kennelSlots,
+      boxes: this.boxes,
+      moves: this.moves,
+      bestLevel: this.bestLevel,
+      justMoved: this.justMoved,
     };
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -138,12 +157,59 @@ export class GameState {
         const lvl = Math.floor(Number(data.levels?.[u.id]) || 0);
         this.levels[u.id] = Math.max(0, Math.min(u.maxLevel, lvl));
       }
+      this.boxes = Math.max(0, Math.floor(Number(data.boxes) || 0));
+      this.moves = Math.max(0, Math.floor(Number(data.moves) || 0));
+      this.bestLevel = Math.max(this.neighborLevel, Math.floor(Number(data.bestLevel) || 1));
+      this.justMoved = data.justMoved === true;
       this.kennelWear = Array.isArray(data.kennelWear) ? data.kennelWear.map((w) => Math.max(0, Math.min(0.99, Number(w) || 0))) : [];
       this.kennelSlots = Array.isArray(data.kennelSlots) ? data.kennelSlots.map((n) => Math.floor(Number(n))) : [];
-      this.cachedStats = deriveStats(this.levels);
+      this.cachedStats = deriveStats(this.levels, this.boxes);
     } catch {
       // A corrupt save starts a fresh game.
     }
+  }
+
+  get canMove(): boolean {
+    return this.neighborLevel >= MOVE_FROM_LEVEL;
+  }
+
+  /** Boxes you would take along if you moved out now. */
+  get boxesForMove(): number {
+    return boxesFor(this.neighborLevel);
+  }
+
+  /**
+   * Verhuizen: start over at level 1 in a new house, with the boxes for this house added to the pile.
+   * Saved straight away; nothing from the old house is saved after this, so the reload starts fresh.
+   */
+  moveOut(): boolean {
+    if (!this.canMove) return false;
+    const data: SaveData = {
+      bones: 0,
+      lifetimeBones: this.lifetimeBones,
+      levels: {},
+      neighborLevel: 1,
+      kennelWear: [],
+      kennelSlots: [],
+      boxes: this.boxes + this.boxesForMove,
+      moves: this.moves + 1,
+      bestLevel: this.bestLevel,
+      justMoved: true,
+    };
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    } catch {
+      return false;
+    }
+    this.wiped = true;
+    return true;
+  }
+
+  /** The welcome in the new house has been shown. */
+  settleIn(): void {
+    if (!this.justMoved) return;
+    this.justMoved = false;
+    this.save();
   }
 
   /** Wipe the save for good. Nothing is saved after this, so a reload starts a fresh game. */
