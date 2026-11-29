@@ -1,4 +1,6 @@
 import { UPGRADES, UPGRADE_BY_ID, type UpgradeId } from '../config/upgrades';
+import { CARD_BY_ID, CARDS, cardBonuses, drawOffer, type CardCounts, type CardId, type CardOffer } from '../config/cards';
+import { isBossLevel } from '../config/encounters';
 import { boxesFor, MOVE_FROM_LEVEL } from '../config/moving';
 import { neighborStats } from '../config/neighbor';
 import { EventBus } from './EventBus';
@@ -19,6 +21,10 @@ interface SaveData {
   bestLevel?: number;
   /** Set right after a move, so the new house can welcome you once. */
   justMoved?: boolean;
+  /** Cards picked in this house. */
+  cards?: CardCounts;
+  /** Card picks still waiting, oldest first. */
+  offers?: CardOffer[];
 }
 
 /**
@@ -42,6 +48,10 @@ export class GameState {
   bestLevel = 1;
   /** True for the first session in a new house. */
   justMoved = false;
+  /** Cards picked in this house (count per card). Gone when you move. */
+  cards: CardCounts = {};
+  /** Card picks still waiting to be made, oldest first. */
+  offers: CardOffer[] = [];
   readonly levels: UpgradeLevels = Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as UpgradeLevels;
 
   /** Set once the player restarts: from then on nothing may write the old game back. */
@@ -50,6 +60,31 @@ export class GameState {
 
   get stats(): ArmyStats {
     return this.cachedStats;
+  }
+
+  private derive(): ArmyStats {
+    return deriveStats(this.levels, this.boxes, cardBonuses(this.cards));
+  }
+
+  /** The pick in front of you, if any. */
+  get offer(): CardOffer | null {
+    return this.offers[0] ?? null;
+  }
+
+  get cardCount(): number {
+    return Object.values(this.cards).reduce((s, n) => s + (n ?? 0), 0);
+  }
+
+  /** Take one card from the pick in front of you. */
+  pickCard(id: CardId): boolean {
+    const offer = this.offers[0];
+    if (!offer || !offer.cards.includes(id)) return false;
+    this.offers.shift();
+    this.cards[id] = Math.min(CARD_BY_ID[id].max, (this.cards[id] ?? 0) + 1);
+    this.cachedStats = this.derive();
+    this.events.emit('card:picked', { id, count: this.cards[id] ?? 0 });
+    this.save();
+    return true;
   }
 
   get neighbor() {
@@ -72,7 +107,7 @@ export class GameState {
     if (!this.canAfford(id)) return false;
     const cost = this.costOf(id);
     this.levels[id] += 1;
-    this.cachedStats = deriveStats(this.levels, this.boxes);
+    this.cachedStats = this.derive();
     this.addBones(-cost);
     this.events.emit('upgrade:purchased', { id, level: this.levels[id] });
     this.save();
@@ -107,13 +142,20 @@ export class GameState {
     this.kennelSlots.splice(index, 1);
     if (this.levels.kennel > 0) {
       this.levels.kennel -= 1;
-      this.cachedStats = deriveStats(this.levels, this.boxes);
+      this.cachedStats = this.derive();
       this.events.emit('kennel:collapsed', { kennels: this.cachedStats.kennels });
     }
     this.save();
   }
 
   advanceNeighbor(): void {
+    // A card pick for the neighbor you just evicted. A few can wait in line; more than that is not fun to catch up on.
+    const cards = drawOffer(this.neighborLevel, this.cards);
+    if (cards.length && this.offers.length < 5) {
+      const offer = { cards, boss: isBossLevel(this.neighborLevel) };
+      this.offers.push(offer);
+      this.events.emit('card:offer', offer);
+    }
     this.neighborLevel += 1;
     this.bestLevel = Math.max(this.bestLevel, this.neighborLevel);
     this.save();
@@ -132,6 +174,8 @@ export class GameState {
       moves: this.moves,
       bestLevel: this.bestLevel,
       justMoved: this.justMoved,
+      cards: this.cards,
+      offers: this.offers,
     };
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -161,9 +205,21 @@ export class GameState {
       this.moves = Math.max(0, Math.floor(Number(data.moves) || 0));
       this.bestLevel = Math.max(this.neighborLevel, Math.floor(Number(data.bestLevel) || 1));
       this.justMoved = data.justMoved === true;
+      this.cards = {};
+      for (const c of CARDS) {
+        const n = Math.floor(Number(data.cards?.[c.id]) || 0);
+        if (n > 0) this.cards[c.id] = Math.min(c.max, n);
+      }
+      this.offers = Array.isArray(data.offers)
+        ? data.offers
+            .filter((o) => o && Array.isArray(o.cards))
+            .map((o) => ({ cards: o.cards.filter((id): id is CardId => id in CARD_BY_ID), boss: o.boss === true }))
+            .filter((o) => o.cards.length > 0)
+            .slice(0, 5)
+        : [];
       this.kennelWear = Array.isArray(data.kennelWear) ? data.kennelWear.map((w) => Math.max(0, Math.min(0.99, Number(w) || 0))) : [];
       this.kennelSlots = Array.isArray(data.kennelSlots) ? data.kennelSlots.map((n) => Math.floor(Number(n))) : [];
-      this.cachedStats = deriveStats(this.levels, this.boxes);
+      this.cachedStats = this.derive();
     } catch {
       // A corrupt save starts a fresh game.
     }
