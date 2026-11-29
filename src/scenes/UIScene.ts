@@ -5,6 +5,7 @@ import { ClockBadge } from '../ui/ClockBadge';
 import { GameMenu } from '../ui/GameMenu';
 import { Hud } from '../ui/Hud';
 import { HUD_HEIGHT } from '../config/layout';
+import { MoveButton } from '../ui/MoveButton';
 import { UpgradePanel } from '../ui/UpgradePanel';
 
 /**
@@ -14,6 +15,7 @@ import { UpgradePanel } from '../ui/UpgradePanel';
 export class UIScene extends Phaser.Scene {
   private hud!: Hud;
   private panel!: UpgradePanel;
+  private moveButton!: MoveButton;
 
   constructor() {
     super('UI');
@@ -26,7 +28,7 @@ export class UIScene extends Phaser.Scene {
     new ClockBadge(this, state, 14, HUD_HEIGHT + 24);
     const banner = new Banner(this, 230);
     state.events.on('banner', ({ title, subtitle, color }) => banner.show(title, subtitle, color));
-    new GameMenu(
+    const menu = new GameMenu(
       this,
       state,
       1210,
@@ -40,10 +42,12 @@ export class UIScene extends Phaser.Scene {
         if (state.moveOut()) window.setTimeout(() => window.location.reload(), 500);
       },
     );
+    this.moveButton = new MoveButton(this, state, () => menu.openMove());
   }
 
   update(time: number, delta: number): void {
     this.hud.update(delta);
+    this.moveButton.update();
     this.panel.update(time);
   }
 }
