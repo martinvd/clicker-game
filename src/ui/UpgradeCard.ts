@@ -83,6 +83,7 @@ export class UpgradeCard extends Phaser.GameObjects.Container {
       this.levelText.setText(maxed ? 'MAX' : `NIV ${lvl}`);
       this.effectText.setText(maxed ? this.def.blurb : this.def.effect(lvl));
       this.costText.setText(maxed ? 'MAXIMAAL' : formatNumber(this.gameState.costOf(this.def.id)));
+      this.fitName();
     }
     if (look !== this.look) {
       const becameAffordable = look === 'affordable' && this.look === 'expensive';
@@ -90,6 +91,19 @@ export class UpgradeCard extends Phaser.GameObjects.Container {
       this.redraw(false);
       if (becameAffordable) this.playShine();
     }
+  }
+
+  /** Shrink the name until it fits between the icon and the level label, whatever the font. */
+  private fitName(): void {
+    const room = this.levelText.x - this.levelText.width - 8 - this.nameText.x;
+    let size = 19;
+    this.nameText.setFontSize(size);
+    while (this.nameText.width > room && size > 12) {
+      size -= 1;
+      this.nameText.setFontSize(size);
+    }
+    // Keep a smaller name level with where the full-size one sat.
+    this.nameText.y = -CARD_H / 2 + 12 + (19 - size) * 0.5;
   }
 
   update(time: number): void {
