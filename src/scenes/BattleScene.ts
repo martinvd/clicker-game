@@ -23,7 +23,7 @@ import { FrenzySystem } from '../systems/FrenzySystem';
 const BRICK_LINGER_MS = 6000;
 
 /** Bones earned per point of damage dealt, before Bone Hoarder. */
-const BONES_PER_DAMAGE = 0.5;
+const BONES_PER_DAMAGE = 0.25;
 
 /**
  * The battlefield: kennels on the left, the neighbor on the right, dogs in between.

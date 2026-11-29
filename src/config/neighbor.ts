@@ -95,8 +95,8 @@ export const neighborOutfit = (level: number) => Math.min(5, Math.floor((level -
 
 export function neighborStats(level: number): NeighborStats {
   const n = level - 1;
-  const maxHp = Math.round(360 * Math.pow(1.52, n));
-  const throwDamage = Math.round(9 * Math.pow(1.36, n));
+  const maxHp = Math.round(270 * Math.pow(1.72, n));
+  const throwDamage = Math.round(9 * Math.pow(1.42, n));
   const projectile = PROJECTILES[Math.min(PROJECTILES.length - 1, Math.floor(n / 3))];
   const brick = projectile === 'brick';
   return {
@@ -111,7 +111,7 @@ export function neighborStats(level: number): NeighborStats {
     projectile,
     projectileDamage: brick ? Math.round(throwDamage * 2.5) : throwDamage,
     quickThrowChance: brick ? 0.35 : 0,
-    bounty: Math.round(maxHp * 0.6),
+    bounty: Math.round(maxHp * 0.35),
     rageFromDamage: 2.5,
     rageDurationMs: Math.min(6500, 4000 + 200 * n),
     rageSwingIntervalMs: Math.max(240, 420 - 15 * n),
