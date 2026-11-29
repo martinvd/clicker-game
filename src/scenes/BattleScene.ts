@@ -26,6 +26,9 @@ const BRICK_LINGER_MS = 6000;
 /** Bones earned per point of damage dealt, before Bone Hoarder. */
 const BONES_PER_DAMAGE = 0.25;
 
+/** How long a kennel lasts from new before it collapses, if it is never fixed up. Varies a little per slot. */
+const KENNEL_LIFETIME_MS = 300_000;
+
 /**
  * The battlefield: kennels on the left, the neighbor on the right, dogs in between.
  * Owns the simulation loop and implements BattleContext for the entities.
@@ -133,9 +136,11 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
 
     // Kennels release litters on their cooldown, up to the dog cap.
     const alive = this.dogs.length;
-    this.kennels.forEach((k) => {
+    for (const k of [...this.kennels]) {
       if (k.tick(dt, stats.releaseCooldownMs, !this.intermission && alive < stats.maxDogs)) this.releaseLitter(k);
-    });
+      if (!this.intermission && k.wearOut(dt, KENNEL_LIFETIME_MS * (0.85 + 0.08 * k.slot))) this.collapseKennel(k);
+    }
+    this.kennels.forEach((k, i) => (this.state.kennelWear[i] = k.wear));
 
     // Dogs destroy themselves when their death animation ends; drop them before updating.
     this.cat?.update(dt, this);
@@ -269,10 +274,20 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   // ---------- kennels and upgrades ----------
 
   private addKennel(animated: boolean): void {
-    const slot = KENNEL_SLOTS[this.kennels.length];
+    const slotIndex = KENNEL_SLOTS.findIndex((_, i) => !this.kennels.some((k) => k.slot === i));
+    const slot = KENNEL_SLOTS[slotIndex];
     if (!slot) return;
-    const k = new Kennel(this, slot.x, slot.y, this.kennels.length);
+    const index = this.kennels.length;
+    const wear = animated ? 0 : (this.state.kennelWear[index] ?? 0);
+    const k = new Kennel(this, slot.x, slot.y, index, slotIndex, wear);
+    k.setRepairCost((w) => this.state.repairCost(w));
+    k.onClick((kennel) => this.repairKennel(kennel));
+    k.on('creak', (word: string) => {
+      this.fx.floatText(k.x, k.y - 150, word, '#ff8a2a', 22);
+      this.fx.dust(k.x + Phaser.Math.Between(-40, 40), k.y - 10, 3);
+    });
     this.kennels.push(k);
+    this.state.kennelWear[index] = wear;
     if (animated) {
       k.playBuild(() => {
         this.fx.dust(slot.x, slot.y, 24);
@@ -281,6 +296,41 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
         this.cameras.main.shake(160, 0.006);
       });
     }
+  }
+
+  /** The player clicked a worn kennel: fix it up if there are enough bones. */
+  private repairKennel(k: Kennel): void {
+    if (!k.needsRepair) return;
+    const index = this.kennels.indexOf(k);
+    if (!this.state.repairKennel(index)) {
+      this.fx.floatText(k.x, k.y - 150, 'TE WEINIG BOTTEN', '#ff5a5a', 22, true);
+      return;
+    }
+    k.repair();
+    this.fx.floatText(k.x, k.y - 160, 'OPGEKNAPT!', '#6dff9a', 28, true);
+    this.fx.floatText(k.x + 40, k.y - 110, 'TOK TOK!', '#ffffff', 18);
+    this.fx.sparkle(k.x, k.y - 60, 0xffe066, 16);
+    this.fx.dust(k.x, k.y, 8);
+  }
+
+  /** Never fixed up: it falls apart and is gone. The last kennel is rebuilt for free after a while. */
+  private collapseKennel(k: Kennel): void {
+    const index = this.kennels.indexOf(k);
+    this.kennels.splice(index, 1);
+    this.state.loseKennel(index);
+    this.fx.dust(k.x, k.y - 20, 30);
+    this.fx.floatText(k.x, k.y - 160, 'KRAAAK... BOEM!', '#ff8a2a', 30, true);
+    this.cameras.main.shake(220, 0.008);
+    k.collapse(() => k.destroy());
+    const last = this.kennels.length === 0;
+    this.state.events.emit('banner', {
+      title: 'HOK INGESTORT!',
+      subtitle: last ? 'Er wordt een nieuw hok in elkaar gezet...' : 'Knap je hokken op voor ze instorten',
+      color: 0xff8a2a,
+    });
+    if (last) this.time.delayedCall(8000, () => {
+      if (this.kennels.length === 0) this.addKennel(true);
+    });
   }
 
   private ensureBreedTextures(tier: number): void {
