@@ -3,6 +3,7 @@ import type { Effects } from '../fx/Effects';
 import type { Dog } from '../entities/Dog';
 import type { Neighbor } from '../entities/Neighbor';
 import type { NeighborYard } from '../entities/NeighborYard';
+import type { ShedCat } from '../entities/ShedCat';
 
 /** What entities may see and do in the battle. Keeps entities decoupled from the scene class. */
 export interface BattleContext {
@@ -12,11 +13,15 @@ export interface BattleContext {
   readonly neighbor: Neighbor | null;
   /** His wife in the window and his barbecue. */
   readonly yard: NeighborYard;
+  /** The cat from his shed, while it is out on the lawn. */
+  readonly cat: ShedCat | null;
   readonly frenzyActive: boolean;
   /** True between an eviction and the next neighbor standing up. */
   readonly intermission: boolean;
   /** The door of the kennel closest to this lane, for dogs running home. */
   kennelDoorNear(y: number): { x: number; y: number };
   damageNeighbor(amount: number, crit: boolean, x: number, y: number): void;
+  /** A cat bolts out of his shed at (x, y). Does nothing while one is already out. */
+  releaseCat(x: number, y: number, hp: number): void;
   throwAt(fromX: number, fromY: number, target: Dog): void;
 }

@@ -5,6 +5,7 @@ import { FX } from '../art/fxArt';
 import type { DogBreed } from '../config/breeds';
 import { LAWN, MELEE_LINE_X } from '../config/layout';
 import type { BattleContext } from '../systems/BattleContext';
+import type { ShedCat } from './ShedCat';
 
 type DogState = 'spawning' | 'running' | 'attacking' | 'cheering' | 'dying';
 
@@ -36,6 +37,11 @@ export class Dog extends Phaser.GameObjects.Container {
   private stunMs = 0;
   /** Lured away from the fight: run to a spot, then munch (a sausage) or shake (a stolen first-aid kit). */
   private lure: { x: number; y: number; munchMs: number; carried: Phaser.GameObjects.Image | null; home: boolean; inside: boolean } | null = null;
+
+  /** Piling onto the cat from his shed instead of fighting him. */
+  private chasing = false;
+  /** Where around the cat this dog likes to grab it. */
+  private readonly catAngle = Math.random() * Math.PI * 2;
 
   private readonly laneY: number;
   private readonly stopX: number;
@@ -110,7 +116,7 @@ export class Dog extends Phaser.GameObjects.Container {
   get isEngaged(): boolean {
     // A lured dog borrows the 'attacking' pose while munching or inside its kennel, but isn't biting him.
     // Stunned dogs aren't biting either.
-    return this.mode === 'attacking' && !this.lure && this.stunMs <= 0;
+    return this.mode === 'attacking' && !this.lure && !this.chasing && this.stunMs <= 0;
   }
 
   /** Inside its kennel, out of sight: nothing can target or hurt it until it comes back out. */
@@ -186,6 +192,10 @@ export class Dog extends Phaser.GameObjects.Container {
   /** Called off a lure that has lost its point (the pizza box it was sent to is empty). */
   cancelLure(ctx: BattleContext): void {
     if (this.lure && !this.lure.home && !this.lure.carried) this.endLure(ctx);
+  }
+
+  get isChasingCat(): boolean {
+    return this.chasing;
   }
 
   get isLured(): boolean {
@@ -310,6 +320,21 @@ export class Dog extends Phaser.GameObjects.Container {
       return;
     }
 
+    const cat = ctx.cat;
+    if (this.alive && this.mode !== 'spawning' && cat?.catchable) {
+      this.updateChase(dtMs, ctx, cat, frenzy);
+      this.animate(dt, frenzy);
+      this.updateHealthBar(dt);
+      this.setDepth(this.y);
+      return;
+    }
+    if (this.chasing) {
+      this.chasing = false;
+      this.rig.scaleX = 1;
+      this.biteT = -1;
+      this.mode = 'running';
+    }
+
     switch (this.mode) {
       case 'spawning':
         break;
@@ -388,16 +413,66 @@ export class Dog extends Phaser.GameObjects.Container {
     });
   }
 
+  private rollBite(ctx: BattleContext, frenzy: boolean): { dmg: number; crit: boolean } {
+    const stats = ctx.state.stats;
+    const crit = Math.random() < stats.mods.critChance;
+    let dmg = this.breed.damage * stats.mods.damage * (frenzy ? stats.frenzy.damage : 1);
+    if (crit) dmg *= stats.mods.critMultiplier;
+    dmg *= 0.85 + Math.random() * 0.3;
+    return { dmg, crit };
+  }
+
+  /** Run at the cat and bite it, from this dog's own side of the scrum. */
+  private updateChase(dtMs: number, ctx: BattleContext, cat: ShedCat, frenzy: boolean): void {
+    const dt = dtMs / 1000;
+    const stats = ctx.state.stats;
+    if (!this.chasing) {
+      this.chasing = true;
+      this.biteT = -1;
+      this.attackTimer = Math.random() * 300;
+    }
+    const tx = cat.x + Math.cos(this.catAngle) * 52;
+    const ty = Phaser.Math.Clamp(cat.y + Math.sin(this.catAngle) * 18, LAWN.top + 10, LAWN.bottom);
+    const dx = tx - this.x;
+    const dy = ty - this.y;
+    if (Math.abs(dx) > 16 || Math.abs(dy) > 12) {
+      const speed = this.breed.speed * 1.3 * stats.mods.speed;
+      const len = Math.hypot(dx, dy);
+      this.x += (dx / len) * Math.min(len, speed * dt);
+      this.y += (dy / len) * Math.min(len, speed * dt);
+      this.phase += dt * (speed / 9);
+      this.rig.scaleX = dx < 0 ? -1 : 1;
+      this.mode = 'running';
+      this.biteT = -1;
+      return;
+    }
+    this.mode = 'attacking';
+    this.rig.scaleX = cat.x < this.x ? -1 : 1;
+    if (this.biteT >= 0) {
+      this.biteT += dtMs / (frenzy ? BITE_MS * 0.6 : BITE_MS);
+      if (!this.bitLanded && this.biteT >= 0.5) {
+        this.bitLanded = true;
+        const { dmg, crit } = this.rollBite(ctx, frenzy);
+        cat.takeDamage(dmg, crit, ctx, (this.x + cat.x) / 2, cat.y - 30 + Phaser.Math.Between(-10, 10));
+      }
+      if (this.biteT >= 1) this.biteT = -1;
+      return;
+    }
+    this.attackTimer -= dtMs * stats.mods.attackSpeed * (frenzy ? stats.frenzy.attackSpeed : 1);
+    if (this.attackTimer <= 0) {
+      this.attackTimer += this.breed.attackIntervalMs;
+      this.biteT = 0;
+      this.bitLanded = false;
+    }
+  }
+
   private updateAttack(dtMs: number, ctx: BattleContext, frenzy: boolean): void {
     const stats = ctx.state.stats;
     if (this.biteT >= 0) {
       this.biteT += dtMs / (frenzy ? BITE_MS * 0.6 : BITE_MS);
       if (!this.bitLanded && this.biteT >= 0.5) {
         this.bitLanded = true;
-        const crit = Math.random() < stats.mods.critChance;
-        let dmg = this.breed.damage * stats.mods.damage * (frenzy ? stats.frenzy.damage : 1);
-        if (crit) dmg *= stats.mods.critMultiplier;
-        dmg *= 0.85 + Math.random() * 0.3;
+        const { dmg, crit } = this.rollBite(ctx, frenzy);
         ctx.damageNeighbor(dmg, crit, this.mouthX + 10, this.mouthY + Phaser.Math.Between(-12, 12));
       }
       if (this.biteT >= 1) this.biteT = -1;
@@ -507,6 +582,7 @@ export class Dog extends Phaser.GameObjects.Container {
     this.mode = 'dying';
     this.dropCarried();
     this.lure = null;
+    this.chasing = false;
     this.biteT = -1;
     this.restoreTint();
     const furTint = Phaser.Display.Color.HexStringToColor(this.breed.look.fur).color;
