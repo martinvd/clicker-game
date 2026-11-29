@@ -24,7 +24,30 @@ export const NEIGHBOR_JOINTS = { elbow: 46, knee: 52 } as const;
 const FOREARM_TOP = 44;
 const SHIN_TOP = 40;
 
-export type NeighborPart = 'torso' | 'head' | 'headYell' | 'headScream' | 'arm' | 'forearm' | 'leg' | 'shin';
+/**
+ * Head textures: three moods (0 grumpy, 1 angry, 2 furious) that follow his rage meter during the fight,
+ * each plain and yelling; one scream; and two panting frames for when he is out of breath.
+ */
+export type NeighborHead = 'head' | 'head1' | 'head2' | 'headYell' | 'headYell1' | 'headYell2' | 'headScream' | 'headPant' | 'headPantIn';
+export type NeighborPart = NeighborHead | 'torso' | 'arm' | 'forearm' | 'leg' | 'shin' | 'rip1' | 'rip2' | 'rip3';
+const HEADS: ReadonlyArray<[NeighborHead, Face, Mood]> = [
+  ['head', 'calm', 0], ['head1', 'calm', 1], ['head2', 'calm', 2],
+  ['headYell', 'yell', 0], ['headYell1', 'yell', 1], ['headYell2', 'yell', 2],
+  ['headScream', 'scream', 2], ['headPant', 'pant', 1], ['headPantIn', 'pantIn', 1],
+];
+type Face = 'calm' | 'yell' | 'scream' | 'pant' | 'pantIn';
+type Mood = 0 | 1 | 2;
+export const headKey = (level: number, face: 'calm' | 'yell', mood: number) =>
+  neighborKey(level, face === 'calm' ? (mood <= 0 ? 'head' : mood === 1 ? 'head1' : 'head2') : mood <= 0 ? 'headYell' : mood === 1 ? 'headYell1' : 'headYell2');
+
+/** Battle damage stuck on his face, shared by every level. Offsets are from his neck, in logical pixels. */
+export const NEIGHBOR_DECALS = {
+  bruise: 'neighbor-decal-bruise',
+  blackEye: 'neighbor-decal-black-eye',
+  bump: 'neighbor-decal-bump',
+  scratch: 'neighbor-decal-scratch',
+  sweat: 'neighbor-decal-sweat',
+} as const;
 export const neighborKey = (level: number, part: NeighborPart) => `neighbor-${level}-${part}`;
 export const projectileKey = (kind: ProjectileKind) => `proj-${kind}`;
 /** The fire hose nozzle he grabs for his spray attack. Points down (+y) so it lines up with his arm. */
@@ -54,9 +77,13 @@ export function createNeighborTextures(scene: Phaser.Scene, level: number, look:
   const P = NEIGHBOR_PARTS;
   const o = OUTFITS[look.outfit];
   makeTexture(scene, neighborKey(level, 'torso'), P.torso.w, P.torso.h, (c) => drawTorso(c, look, o, level));
-  makeTexture(scene, neighborKey(level, 'head'), P.head.w, P.head.h, (c) => drawHead(c, look, false, level));
-  makeTexture(scene, neighborKey(level, 'headYell'), P.head.w, P.head.h, (c) => drawHead(c, look, true, level));
-  makeTexture(scene, neighborKey(level, 'headScream'), P.head.w, P.head.h, (c) => drawHead(c, look, true, level, true));
+  for (const [part, face, mood] of HEADS) {
+    makeTexture(scene, neighborKey(level, part), P.head.w, P.head.h, (c) => drawHead(c, look, face, level, mood));
+  }
+  for (const stage of [1, 2, 3] as const) {
+    makeTexture(scene, neighborKey(level, `rip${stage}`), 70, 60, (c) => drawRip(c, look, o, stage, level));
+  }
+  createDecalTextures(scene);
   makeTexture(scene, neighborKey(level, 'arm'), P.arm.w, P.arm.h, (c) => drawArm(c, look, o, 'upper'));
   makeTexture(scene, neighborKey(level, 'forearm'), P.forearm.w, P.forearm.h, (c) => {
     c.translate(0, -FOREARM_TOP);
@@ -70,7 +97,7 @@ export function createNeighborTextures(scene: Phaser.Scene, level: number, look:
 }
 
 export function destroyNeighborTextures(scene: Phaser.Scene, level: number): void {
-  for (const part of ['torso', 'head', 'headYell', 'headScream', 'arm', 'forearm', 'leg', 'shin'] as const) {
+  for (const part of ['torso', ...HEADS.map((h) => h[0]), 'arm', 'forearm', 'leg', 'shin', 'rip1', 'rip2', 'rip3'] as const) {
     const key = neighborKey(level, part);
     if (scene.textures.exists(key)) scene.textures.remove(key);
   }
@@ -287,7 +314,13 @@ function drawTorso(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors
   c.restore();
 }
 
-function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, seed: number, scream = false) {
+function drawHead(c: CanvasRenderingContext2D, look: NeighborLook, face: Face, seed: number, mood: Mood) {
+  const scream = face === 'scream';
+  const yell = face === 'yell' || scream;
+  const pant = face === 'pant' || face === 'pantIn';
+  // His mood pushes the face further than his level alone: lower brows, redder skin, a vein.
+  const L: NeighborLook = { ...look, rage: Math.min(1, look.rage + mood * 0.3), veins: look.veins || mood === 2 };
+  const flush = mood * 0.11 + (pant ? 0.06 : 0);
   const rnd = seeded(seed * 31 + (yell ? 7 : 3));
   const cx = 80, cy = 92;
   const skin = linear(c, 0, 30, 0, 160, [[0, shade(L.skin, 1.08)], [1, shade(L.skin, 0.78)]]);
@@ -305,6 +338,15 @@ function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, s
     // Big nose sticking out to the left.
     () => ellipse(c, cx - 46, cy + 6, 16, 13),
   ], skin, OUTLINE, 3);
+
+  // Red in the face: tinted over the skin only.
+  if (flush > 0) {
+    c.save();
+    c.globalCompositeOperation = 'source-atop';
+    c.fillStyle = radial(c, cx - 6, cy + 10, 10, 90, [[0, `rgba(235,40,30,${flush * 1.4})`], [1, `rgba(200,30,30,${flush * 0.6})`]]);
+    c.fillRect(0, 0, 160, 170);
+    c.restore();
+  }
 
   // Ear detail.
   c.strokeStyle = shade(L.skin, 0.6);
@@ -334,7 +376,25 @@ function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, s
 
   // Mouth.
   const mx = cx - 22, my = cy + 34;
-  if (yell) {
+  if (pant) {
+    // Out of breath: mouth hanging open, tongue lolling out.
+    const open = face === 'pant' ? 1 : 0.55;
+    c.fillStyle = '#3a0508';
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 3;
+    ellipse(c, mx, my + 6, 15, 7 + open * 9);
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#fffbe8';
+    c.fillRect(mx - 10, my - 1 - open * 8, 20, 4);
+    outlined(c, [() => ellipse(c, mx - 3, my + 12 + open * 9, 9, 6 + open * 4)], '#ff6f7d', OUTLINE, 2);
+    c.strokeStyle = 'rgba(160,30,50,0.7)';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(mx - 3, my + 9 + open * 6);
+    c.lineTo(mx - 3, my + 16 + open * 10);
+    c.stroke();
+  } else if (yell) {
     c.fillStyle = '#3a0508';
     c.strokeStyle = OUTLINE;
     c.lineWidth = 3;
@@ -419,6 +479,21 @@ function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, s
     c.beginPath();
     c.arc(ex, ey + 2, er * 1.05, Math.PI * 0.2, Math.PI * 0.8);
     c.stroke();
+    if (pant) {
+      // Heavy eyelids: he is exhausted.
+      c.save();
+      ellipse(c, ex, ey, er + 1, er * 0.9 + 1);
+      c.clip();
+      c.fillStyle = shade(L.skin, 0.92);
+      c.fillRect(ex - er - 2, ey - er - 2, er * 2 + 4, er * 1.05 + 2);
+      c.strokeStyle = OUTLINE;
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.moveTo(ex - er - 2, ey + er * 0.05);
+      c.lineTo(ex + er + 2, ey + er * 0.05);
+      c.stroke();
+      c.restore();
+    }
   }
 
   // Brows: thick and angled down towards the nose, lower with rage.
@@ -457,8 +532,8 @@ function drawHead(c: CanvasRenderingContext2D, L: NeighborLook, yell: boolean, s
   // The rage scream: a mouth so wide it takes over the bottom of his face.
   if (scream) drawScreamMouth(c, cx - 18, cy + 36);
 
-  // Sweat drop when he is still just grumpy.
-  if (L.rage < 0.2) {
+  // Sweat drop when he is still just grumpy, or out of breath.
+  if (L.rage < 0.2 || pant) {
     c.fillStyle = 'rgba(140,200,255,0.9)';
     c.beginPath();
     c.moveTo(cx + 30, cy - 34);
@@ -713,6 +788,122 @@ function drawLeg(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors, 
     c.fillStyle = 'rgba(0,0,0,0.45)';
     c.fillRect(x - 36, 120, 60, 6);
   }
+}
+
+// ---------- battle damage ----------
+
+/**
+ * A tear in his shirt, worse at every stage: skin shows through, with frayed edges in the shirt colour.
+ * The trash-can armour gets a dent with a crack instead.
+ */
+function drawRip(c: CanvasRenderingContext2D, L: NeighborLook, o: OutfitColors, stage: 1 | 2 | 3, seed: number) {
+  const rnd = seeded(seed * 53 + stage * 11);
+  const cx = 35, cy = 30;
+  const size = 0.6 + stage * 0.2;
+  const pts: Array<[number, number]> = [];
+  const n = 11;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const r = (i % 2 ? 9 : 18 + rnd() * 9) * size;
+    pts.push([cx + Math.cos(a) * r * 1.25, cy + Math.sin(a) * r * 0.9]);
+  }
+  if (L.outfit === 4) {
+    // A dent in the bin lid: dark hollow, bright rim, a crack running out of it.
+    c.fillStyle = radial(c, cx + 4, cy + 4, 2, 28 * size, [[0, 'rgba(20,24,28,0.75)'], [0.7, 'rgba(60,66,72,0.4)'], [1, 'rgba(60,66,72,0)']]);
+    ellipse(c, cx, cy, 28 * size, 20 * size);
+    c.fill();
+    c.strokeStyle = 'rgba(240,244,248,0.7)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(cx, cy, 18 * size, Math.PI * 1.05, Math.PI * 1.7);
+    c.stroke();
+    c.strokeStyle = 'rgba(15,15,18,0.9)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(cx, cy);
+    for (let i = 1; i <= 4; i++) c.lineTo(cx + i * 7 * size, cy - 4 + (i % 2 ? 5 : -3));
+    c.stroke();
+    return;
+  }
+  // Frayed fabric around the hole, then the skin and a little shading inside.
+  c.strokeStyle = shade(o.dark, 0.8);
+  c.lineWidth = 2;
+  for (const [x, y] of pts) {
+    const dx = x - cx, dy = y - cy;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + dx * 0.25 + (rnd() - 0.5) * 4, y + dy * 0.25 + 3);
+    c.stroke();
+  }
+  outlined(c, [() => poly(c, pts)], L.skin, OUTLINE, 2);
+  c.fillStyle = 'rgba(80,30,30,0.25)';
+  poly(c, pts.map(([x, y]) => [cx + (x - cx) * 0.8, cy + (y - cy) * 0.8 - 3] as [number, number]));
+  c.fill();
+  c.fillStyle = shade(L.skin, 1.12);
+  ellipse(c, cx + 2, cy + 4, 7 * size, 4 * size);
+  c.fill();
+  if (stage === 3) {
+    // A scrape on the skin underneath.
+    c.strokeStyle = 'rgba(200,40,40,0.7)';
+    c.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) {
+      c.beginPath();
+      c.moveTo(cx - 8 + i * 5, cy - 6);
+      c.lineTo(cx - 2 + i * 5, cy + 8);
+      c.stroke();
+    }
+  }
+}
+
+function createDecalTextures(scene: Phaser.Scene): void {
+  const D = NEIGHBOR_DECALS;
+  if (scene.textures.exists(D.bruise)) return;
+  // A blue-purple bruise, yellowish at the edge.
+  makeTexture(scene, D.bruise, 44, 36, (c) => {
+    c.fillStyle = radial(c, 22, 18, 2, 20, [[0, 'rgba(70,30,110,0.85)'], [0.55, 'rgba(90,60,150,0.6)'], [0.85, 'rgba(170,160,60,0.3)'], [1, 'rgba(170,160,60,0)']]);
+    ellipse(c, 22, 18, 20, 16);
+    c.fill();
+  });
+  // A black eye: a soft, swollen shadow around the eye, darkest underneath. The eye itself still shows.
+  makeTexture(scene, D.blackEye, 48, 44, (c) => {
+    c.fillStyle = radial(c, 24, 24, 4, 21, [[0, 'rgba(70,25,100,0)'], [0.5, 'rgba(70,25,100,0)'], [0.68, 'rgba(70,25,100,0.6)'], [0.85, 'rgba(110,60,150,0.35)'], [1, 'rgba(150,140,70,0)']]);
+    ellipse(c, 24, 24, 22, 20);
+    c.fill();
+  });
+  // A bump on his forehead, with a shine.
+  makeTexture(scene, D.bump, 40, 34, (c) => {
+    outlined(c, [() => ellipse(c, 20, 20, 15, 12)], radial(c, 16, 15, 1, 16, [[0, '#ffb3a8'], [0.6, '#e2685e'], [1, '#b8403c']]), OUTLINE, 2.5);
+    c.fillStyle = 'rgba(255,255,255,0.75)';
+    ellipse(c, 14, 15, 4, 3, -0.5);
+    c.fill();
+  });
+  // Three scratch marks from a paw.
+  makeTexture(scene, D.scratch, 40, 34, (c) => {
+    c.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      c.strokeStyle = 'rgba(150,20,30,0.85)';
+      c.lineWidth = 2.6;
+      c.beginPath();
+      c.moveTo(8 + i * 9, 6);
+      c.quadraticCurveTo(12 + i * 9, 16, 10 + i * 9, 28);
+      c.stroke();
+      c.strokeStyle = 'rgba(255,150,150,0.6)';
+      c.lineWidth = 1;
+      c.stroke();
+    }
+  });
+  makeTexture(scene, D.sweat, 16, 22, (c) => {
+    outlined(c, [() => {
+      c.beginPath();
+      c.moveTo(8, 1);
+      c.quadraticCurveTo(15, 13, 8, 20);
+      c.quadraticCurveTo(1, 13, 8, 1);
+      c.closePath();
+    }], 'rgba(150,210,255,0.95)', 'rgba(40,80,130,0.8)', 1.4);
+    c.fillStyle = 'rgba(255,255,255,0.85)';
+    ellipse(c, 6, 13, 1.8, 3);
+    c.fill();
+  });
 }
 
 // ---------- projectiles ----------

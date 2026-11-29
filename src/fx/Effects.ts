@@ -37,6 +37,7 @@ export class Effects {
   private readonly droplets: Emitter;
   private readonly mist: Emitter;
   private readonly steam: Emitter;
+  private readonly breath: Emitter;
   private readonly all: Emitter[] = [];
 
   private readonly textPool: Phaser.GameObjects.Text[] = [];
@@ -178,6 +179,14 @@ export class Effects {
       alpha: { start: 0.45, end: 0 },
       tint: [0xc8ecff, 0xffffff, 0x9fdcff],
     });
+    this.breath = add(FX.puff, {
+      speed: { min: 30, max: 70 },
+      lifespan: { min: 420, max: 700 },
+      scale: { start: 0.12, end: 0.42 },
+      alpha: { start: 0.4, end: 0 },
+      tint: [0xffffff, 0xeef4ff],
+      gravityY: -40,
+    });
     this.steam = add(FX.puff, {
       speedY: { min: -90, max: -40 },
       speedX: { min: -15, max: 25 },
@@ -260,6 +269,12 @@ export class Effects {
     this.droplets.setEmitterAngle({ min: angle + 140, max: angle + 220 });
     this.droplets.explode(count, x, y);
     if (Math.random() < 0.5) this.mist.explode(1, x, y);
+  }
+
+  /** A puff of breath out of a panting mouth. `angle` is the direction he faces, in degrees. */
+  breathPuff(x: number, y: number, angle: number): void {
+    this.breath.setEmitterAngle({ min: angle - 25, max: angle + 25 });
+    this.breath.explode(2, x, y);
   }
 
   /** Barbecue smoke drifting up. */

@@ -774,6 +774,15 @@ class SoundEngine {
     this.burst(v.o, v.t, { f: 700, f1: 1800, q: 1.2, a: 0.4, d: 0.08, g: 0.8 });
   }
 
+  /** Panting when he is out of breath: a short breathy "hhh" in, a heavier "hhaa" out. */
+  pant(x: number, inhale: boolean): void {
+    if (!this.gate('pant', 180)) return;
+    const v = this.out(x, 0.4, inhale ? 0.18 : 0.26, 0.08);
+    if (!v) return;
+    if (inhale) this.burst(v.o, v.t, { f: 1500, f1: 2300, q: 1.4, a: 0.05, d: 0.14, g: 0.7 });
+    else this.burst(v.o, v.t, { f: 1100, f1: 650, q: 1.1, a: 0.02, hold: 0.04, d: 0.2, g: 0.9 });
+  }
+
   /** Knocked out: a falling groan, then the body hits the lawn. */
   defeated(x: number): void {
     const v = this.out(x, 2.4, 1, 0.5, true);
