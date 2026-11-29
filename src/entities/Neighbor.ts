@@ -421,7 +421,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
     this.scene.cameras.main.flash(160, 255, 40, 40);
     sfx.rageStart(this.x);
     ctx.fx.shockwave(this.x, this.y, 0xff1a1a);
-    ctx.fx.flameBurst(this.x, this.centerY, 30);
     ctx.state.events.emit('banner', { title: 'WOEDE!!!', subtitle: `${this.stats.name} ontploft`, color: 0xff2a2a });
   }
 
@@ -465,7 +464,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
         ctx.fx.biteImpact(dog.x, dog.y - 30, true, true);
       }
     }
-    if (Math.random() < dtMs / 60) ctx.fx.flameBurst(this.x + Phaser.Math.Between(-80, 80), this.y - Phaser.Math.Between(60, 280) * this.scaleY, 2);
 
     if (this.rageMsLeft <= 0) {
       this.rage = 0;
