@@ -218,14 +218,16 @@ export class Kennel extends Phaser.GameObjects.Container {
     g.fillRoundedRect(-w / 2, 12.5, Math.max(6, w * this.charge), 6, 3);
     g.fillStyle(0xffffff, 0.35);
     g.fillRect(-w / 2 + 3, 13, Math.max(0, w * this.charge - 6), 2);
-    // Wear: a second bar that fills from yellow to red as the kennel wears out.
-    if (this.wear >= WEAR_VISIBLE) {
-      const color = this.wear < 0.5 ? 0xffd23f : this.wear < 0.8 ? 0xff8a2a : 0xff3d3d;
-      const blink = this.wear >= 0.8 && Math.floor(this.scene.time.now / 250) % 2 === 0;
-      g.fillStyle(0x000000, 0.45);
-      g.fillRoundedRect(-w / 2 - 3, 23, w + 6, 9, 4);
+    // Condition (gesteldheid): a second bar that starts full at 100% and drains as the kennel wears out,
+    // from yellow through orange to red.
+    const condition = 1 - this.wear;
+    const color = condition > 0.5 ? 0xffd23f : condition > 0.2 ? 0xff8a2a : 0xff3d3d;
+    const blink = condition <= 0.2 && Math.floor(this.scene.time.now / 250) % 2 === 0;
+    g.fillStyle(0x000000, 0.45);
+    g.fillRoundedRect(-w / 2 - 3, 23, w + 6, 9, 4);
+    if (condition > 0) {
       g.fillStyle(blink ? 0xffffff : color, 1);
-      g.fillRoundedRect(-w / 2, 25, Math.max(4, w * this.wear), 5, 2);
+      g.fillRoundedRect(-w / 2, 25, Math.max(4, w * condition), 5, 2);
     }
   }
 }
