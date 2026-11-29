@@ -179,6 +179,114 @@ const ICONS: Record<UpgradeId, IconDraw> = {
     }
     outlined(c, [() => poly(c, [[16, 18], [20, 4], [26, 12], [32, 2], [38, 12], [44, 4], [48, 18]])], linear(c, 0, 2, 0, 18, [[0, '#fff3a0'], [1, '#f0a020']]), OUTLINE, 2);
   },
+  collar: (c) => {
+    c.lineWidth = 9;
+    c.strokeStyle = OUTLINE;
+    c.beginPath();
+    c.ellipse(32, 30, 22, 16, 0, 0.15 * Math.PI, 0.85 * Math.PI, true);
+    c.stroke();
+    c.lineWidth = 6;
+    c.strokeStyle = linear(c, 10, 0, 54, 0, [[0, '#c98a12'], [0.5, '#ffe27a'], [1, '#c98a12']]);
+    c.stroke();
+    for (const [x, y] of [[14, 24], [24, 15], [40, 15], [50, 24]]) {
+      outlined(c, [() => ellipse(c, x, y, 3, 3)], '#fff6c8', OUTLINE, 1.5);
+    }
+    outlined(c, [() => ellipse(c, 32, 50, 9, 9)], radial(c, 30, 47, 1, 10, [[0, '#fff6c8'], [1, '#e0a020']]), OUTLINE, 2);
+    c.fillStyle = '#ffffff';
+    c.shadowColor = '#ffe066';
+    c.shadowBlur = 8;
+    poly(c, [[50, 40], [52, 45], [57, 46], [52, 48], [50, 53], [48, 48], [43, 46], [48, 45]]);
+    c.fill();
+  },
+  twins: (c) => {
+    pupFace(c, 22, 36, 14, '#f3d9a8');
+    pupFace(c, 42, 36, 14, '#f3d9a8');
+    outlined(c, [() => ellipse(c, 32, 12, 9, 7)], '#9be36d', OUTLINE, 2);
+    c.fillStyle = '#1b3a10';
+    c.font = 'bold 10px sans-serif';
+    c.textAlign = 'center';
+    c.fillText('x2', 32, 16);
+  },
+  vet: (c) => {
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(10, 20, 44, 34, 6);
+    }], linear(c, 0, 20, 0, 54, [[0, '#ffffff'], [1, '#d6dde4']]), OUTLINE, 2);
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(24, 12, 16, 10, 3);
+    }], '#9aa3ab', OUTLINE, 2);
+    c.fillStyle = '#e03131';
+    c.fillRect(28, 27, 8, 22);
+    c.fillRect(21, 34, 22, 8);
+  },
+  carpenter: (c) => {
+    // A hammer over a plank.
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(6, 42, 52, 12, 3);
+    }], linear(c, 0, 42, 0, 54, [[0, '#e0a868'], [1, '#a8682e']]), OUTLINE, 2);
+    c.save();
+    c.translate(34, 28);
+    c.rotate(-0.6);
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(-3, -4, 6, 30, 2);
+    }], '#b8763a', OUTLINE, 2);
+    outlined(c, [() => {
+      c.beginPath();
+      c.roundRect(-12, -12, 24, 10, 2);
+    }], linear(c, -12, 0, 12, 0, [[0, '#7c838a'], [0.5, '#e8ecef'], [1, '#7c838a']]), OUTLINE, 2);
+    c.restore();
+  },
+  music: (c) => {
+    c.fillStyle = '#b69cff';
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = 2;
+    for (const [x, y] of [[18, 46], [42, 40]] as const) {
+      ellipse(c, x, y, 8, 6, -0.4);
+      c.fill();
+      c.stroke();
+    }
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(25, 44);
+    c.lineTo(25, 14);
+    c.lineTo(49, 8);
+    c.lineTo(49, 38);
+    c.stroke();
+    c.lineWidth = 6;
+    c.beginPath();
+    c.moveTo(25, 16);
+    c.lineTo(49, 10);
+    c.stroke();
+  },
+  school: (c) => {
+    pupFace(c, 32, 40, 16, '#c98a4b');
+    outlined(c, [() => poly(c, [[10, 18], [32, 8], [54, 18], [32, 28]])], '#2a2a3a', OUTLINE, 2);
+    c.strokeStyle = '#ffd23f';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(48, 20);
+    c.lineTo(50, 32);
+    c.stroke();
+    c.fillStyle = '#ffd23f';
+    ellipse(c, 50, 33, 2.5, 2.5);
+    c.fill();
+  },
+  binoculars: (c) => {
+    for (const x of [20, 44]) {
+      outlined(c, [() => {
+        c.beginPath();
+        c.roundRect(x - 10, 14, 20, 26, 5);
+      }], '#3a3f46', OUTLINE, 2);
+      outlined(c, [() => ellipse(c, x, 44, 12, 12)], '#2a2e34', OUTLINE, 2);
+      c.fillStyle = radial(c, x - 3, 41, 1, 10, [[0, '#d8f8ff'], [1, '#3aa8c8']]);
+      ellipse(c, x, 44, 8, 8);
+      c.fill();
+    }
+    outlined(c, [() => c.rect(28, 22, 8, 10)], '#5a6068', OUTLINE, 2);
+  },
 };
 
 export function createIconTextures(scene: Phaser.Scene): void {

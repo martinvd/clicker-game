@@ -88,7 +88,7 @@ export class GameState {
 
   /** Bones to fix up a kennel with this much wear. Grows with the neighbor, like everything you earn. */
   repairCost(wear: number): number {
-    return Math.max(5, Math.ceil(this.neighbor.bounty * 0.25 * wear));
+    return Math.max(5, Math.ceil(this.neighbor.bounty * 0.25 * wear * this.stats.extra.repairCost));
   }
 
   /** Pay to fix up a kennel. Returns false when there aren't enough bones. */

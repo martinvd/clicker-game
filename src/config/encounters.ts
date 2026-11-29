@@ -36,7 +36,7 @@ export interface Encounter {
 }
 
 /** The first level with sore spots to click, so players learn them before the first boss. */
-export const SORE_SPOTS_FROM = 6;
+export const SORE_SPOTS_FROM = 3;
 export const FIRST_BOSS_LEVEL = 10;
 const TRAITS_FROM = 12;
 
