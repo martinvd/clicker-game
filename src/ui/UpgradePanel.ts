@@ -22,6 +22,8 @@ export class UpgradePanel {
   private readonly state: GameState;
   private readonly scene: Phaser.Scene;
   private page = 0;
+  /** True while something else (the card pick) owns the number keys. */
+  locked: () => boolean = () => false;
   private readonly tabs: Array<{ bg: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; dot: Phaser.GameObjects.Arc; x: number; w: number }> = [];
 
   constructor(scene: Phaser.Scene, state: GameState) {
@@ -60,6 +62,7 @@ export class UpgradePanel {
 
     KEY_NAMES.forEach((name, i) => {
       scene.input.keyboard?.on(`keydown-${name}`, () => {
+        if (this.locked()) return;
         const card = this.pageCards(this.page)[i];
         if (card) this.tryBuy(card);
       });

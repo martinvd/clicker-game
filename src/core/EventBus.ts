@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { CardId, CardOffer } from '../config/cards';
 import type { UpgradeId } from '../config/upgrades';
 
 /** Every event the game emits, with its payload. Scenes talk to each other only through these. */
@@ -20,6 +21,9 @@ export interface GameEvents {
   'world:changed': { hour: number; weather: 'clear' | 'cloudy' | 'rain' | 'storm' };
   /** The boss clock. msLeft is -1 when the neighbor is no boss and there is no clock. */
   'encounter:timer': { msLeft: number; totalMs: number };
+  /** A card pick is ready, for the neighbor just evicted. `boss` when he was an end boss. */
+  'card:offer': CardOffer;
+  'card:picked': { id: CardId; count: number };
   'banner': { title: string; subtitle?: string; color: number };
 }
 

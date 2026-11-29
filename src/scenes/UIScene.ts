@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import type { GameState } from '../core/GameState';
 import { Banner } from '../ui/Banner';
+import { BossCounter } from '../ui/BossCounter';
+import { CardPicker } from '../ui/CardPicker';
 import { ClockBadge } from '../ui/ClockBadge';
 import { GameMenu } from '../ui/GameMenu';
 import { Hud } from '../ui/Hud';
@@ -43,6 +45,14 @@ export class UIScene extends Phaser.Scene {
       },
     );
     this.moveButton = new MoveButton(this, state, () => menu.openMove());
+    new BossCounter(this, state);
+    const picker = new CardPicker(this, state);
+    // The fight waits while you pick a card.
+    picker.onOpenChange = (open) => {
+      if (open) this.scene.pause('Battle');
+      else this.scene.resume('Battle');
+    };
+    this.panel.locked = () => picker.isOpen;
   }
 
   update(time: number, delta: number): void {

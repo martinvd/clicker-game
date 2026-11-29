@@ -1,4 +1,5 @@
 import { BREEDS, type DogBreed } from '../config/breeds';
+import { NO_BONUSES, type CardBonuses } from '../config/cards';
 import { boxMultiplier } from '../config/moving';
 import { binocularRate, carpenterDiscount, carpenterLife, critMultiplier, musicRage, schoolDamage, schoolWindowMs, twinChance, vetChance, zoomFactor } from '../config/upgrades';
 import { breedingCooldownMs, critChance, frenzyDurationMs, frenzyIntervalMs, type UpgradeId } from '../config/upgrades';
@@ -24,6 +25,10 @@ export interface ArmyStats {
   releaseCooldownMs: number;
   maxDogs: number;
   boneMultiplier: number;
+  /** Extra on the bounty for evicting a neighbor (from cards). */
+  bountyMultiplier: number;
+  /** Chance per release for each kennel to send one extra dog (from cards). */
+  extraDogChance: number;
   /** The breed new dogs are born as. */
   breed: DogBreed;
   mods: DogModifiers;
@@ -44,34 +49,37 @@ export interface ArmyStats {
 export const MAX_DOGS = 70;
 
 /** Everything the battle needs, derived from upgrade levels. Pure, so it is easy to reason about. */
-export function deriveStats(levels: UpgradeLevels, boxes = 0): ArmyStats {
-  const zoom = zoomFactor(levels.zoomies);
+export function deriveStats(levels: UpgradeLevels, boxes = 0, cards: CardBonuses = NO_BONUSES): ArmyStats {
+  // Cards from this house add a little on top of each stat.
+  const zoom = zoomFactor(levels.zoomies) * (1 + cards.speed);
   // Moving boxes from earlier houses multiply on top of everything bought in this one.
   const moved = boxMultiplier(boxes);
   return {
     kennels: 1 + levels.kennel,
     dogsPerRelease: 1 + levels.litter,
-    releaseCooldownMs: breedingCooldownMs(levels.breeding),
+    releaseCooldownMs: Math.max(200, breedingCooldownMs(levels.breeding) * (1 - cards.cooldown)),
     maxDogs: MAX_DOGS,
-    boneMultiplier: (1 + 0.25 * levels.hoarder) * moved,
+    boneMultiplier: (1 + 0.25 * levels.hoarder) * moved * (1 + cards.bones),
+    bountyMultiplier: 1 + cards.bounty,
+    extraDogChance: Math.min(0.9, cards.extraDog),
     breed: BREEDS[levels.breed],
     mods: {
-      damage: (1 + 0.3 * levels.food) * moved,
-      hp: (1 + 0.35 * levels.fur) * moved,
+      damage: (1 + 0.3 * levels.food) * moved * (1 + cards.damage),
+      hp: (1 + 0.35 * levels.fur) * moved * (1 + cards.hp),
       speed: zoom,
       attackSpeed: Math.sqrt(zoom),
-      critChance: critChance(levels.teeth),
-      critMultiplier: critMultiplier(levels.teeth, levels.collar),
+      critChance: Math.min(0.9, critChance(levels.teeth) + cards.critChance),
+      critMultiplier: critMultiplier(levels.teeth, levels.collar) * (1 + cards.critMultiplier),
     },
     extra: {
       twinChance: twinChance(levels.twins),
-      vetChance: vetChance(levels.vet),
-      kennelLife: carpenterLife(levels.carpenter),
+      vetChance: Math.min(0.7, vetChance(levels.vet) + cards.vetChance),
+      kennelLife: carpenterLife(levels.carpenter) * (1 + cards.kennelLife),
       repairCost: carpenterDiscount(levels.carpenter),
-      rageGain: musicRage(levels.music),
+      rageGain: musicRage(levels.music) * (1 - cards.calm),
       soreDamage: schoolDamage(levels.school),
       soreWindowMs: schoolWindowMs(levels.school),
-      soreRate: binocularRate(levels.binoculars),
+      soreRate: binocularRate(levels.binoculars) * (1 + cards.soreRate),
     },
     frenzy: {
       unlocked: levels.frenzy > 0,

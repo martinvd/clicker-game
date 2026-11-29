@@ -264,8 +264,10 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     const stats = this.state.stats;
     const room = stats.maxDogs - this.dogs.length;
     const twins = Math.random() < stats.extra.twinChance;
-    const count = Math.min(stats.dogsPerRelease * (twins ? 2 : 1), room);
+    const bonusPup = Math.random() < stats.extraDogChance ? 1 : 0;
+    const count = Math.min(stats.dogsPerRelease * (twins ? 2 : 1) + bonusPup, room);
     if (twins && count > stats.dogsPerRelease) this.fx.floatText(kennel.doorX, kennel.doorY - 110, 'TWEELING!', '#9be36d', 20);
+    else if (bonusPup && count > stats.dogsPerRelease) this.fx.floatText(kennel.doorX, kennel.doorY - 110, 'EXTRA PUP!', '#c9a6ff', 18);
     if (count <= 0) return;
     kennel.playRelease();
     sfx.release(kennel.doorX, this.state.stats.breed.tier);
@@ -320,7 +322,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private onNeighborDefeated(n: Neighbor): void {
     this.intermission = true;
     this.encounter.stop();
-    const bounty = n.stats.bounty * this.state.stats.boneMultiplier;
+    const bounty = n.stats.bounty * this.state.stats.boneMultiplier * this.state.stats.bountyMultiplier;
     this.state.addBones(bounty);
     this.state.events.emit('neighbor:defeated', { level: n.stats.level, bounty });
     this.neighborRaging = false;
@@ -470,14 +472,20 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     };
     const onFrenzyEnd = () => this.tweens.add({ targets: this.frenzyOverlay, alpha: 0, duration: 500 });
     const onRage = ({ raging }: { raging: boolean }) => (this.neighborRaging = raging);
+    // A calming card counts for the neighbor already standing, too.
+    const onCard = () => {
+      if (this.neighbor) this.neighbor.rageGain = this.state.stats.extra.rageGain;
+    };
     ev.on('neighbor:rage', onRage);
     ev.on('upgrade:purchased', onUpgrade);
+    ev.on('card:picked', onCard);
     ev.on('frenzy:start', onFrenzyStart);
     ev.on('frenzy:end', onFrenzyEnd);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.street.destroy();
       ev.off('neighbor:rage', onRage);
       ev.off('upgrade:purchased', onUpgrade);
+      ev.off('card:picked', onCard);
       ev.off('frenzy:start', onFrenzyStart);
       ev.off('frenzy:end', onFrenzyEnd);
     });
