@@ -35,6 +35,8 @@ const HOSE_SPLASH_RADIUS = 100;
 /** Eating a sausage off the barbecue, and catching the first-aid kit his wife throws. */
 const GRILL_MS = 2600;
 const PIZZA_EAT_MS = 1900;
+/** Food heals like a potion: spread over this long. */
+const HEAL_OVER_TIME_MS = 4000;
 const KIT_FLIGHT_MS = 700;
 /** Where plasters end up on his face, relative to his neck (x, y, rotation). */
 const PLASTER_SPOTS = [[-44, -52, 0.5], [-14, -88, -0.4], [-58, -24, 0.15], [10, -40, -0.7]] as const;
@@ -102,6 +104,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
   private plasters = 0;
   private grillFlared = false;
   private grillHealed = 0;
+  /** Food heals like a potion: this much health still to come, at hotRate per ms. */
+  private hotPool = 0;
+  private hotRate = 0;
+  private hotFxMs = 0;
   private pizzaTimer: number;
   private pizza: PizzaDelivery | null = null;
   private pizzaEatTimer = 0;
@@ -311,6 +317,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.alive) {
       this.updateKit(dtMs, ctx);
       this.updatePizza(dtMs, ctx);
+      this.updateHealOverTime(dtMs, ctx);
     }
     if (this.mode === 'raging') this.updateRage(dtMs, ctx);
     this.reportRage(ctx);
@@ -935,6 +942,26 @@ export class Neighbor extends Phaser.GameObjects.Container {
     ctx.state.events.emit('neighbor:damaged', { hp: this.hp, maxHp: this.stats.maxHp, amount: 0, crit: false });
     if (showFx) ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(amount)));
   }
+  /** Start healing `amount` over the next few seconds (stacks with what is still running). */
+  private healOverTime(amount: number, ctx: BattleContext): void {
+    ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(amount)));
+    this.hotPool += amount;
+    this.hotRate = this.hotPool / HEAL_OVER_TIME_MS;
+  }
+
+  private updateHealOverTime(dtMs: number, ctx: BattleContext): void {
+    if (this.hotPool <= 0) return;
+    const portion = Math.min(this.hotPool, this.hotRate * dtMs);
+    this.hotPool -= portion;
+    this.heal(portion, ctx, false);
+    // A soft green shimmer while it works.
+    this.hotFxMs -= dtMs;
+    if (this.hotFxMs <= 0) {
+      this.hotFxMs = 140;
+      ctx.fx.sparkle(this.x + (Math.random() * 160 - 100) * this.scaleX, this.y - Math.random() * 300 * this.scaleY, 0x5cff8a, 2);
+    }
+  }
+
 
   /** His wife throws the first-aid kit straight to him. */
   private catchKitThrow(x: number, y: number): void {
@@ -1001,7 +1028,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
       const share = dtMs / GRILL_MS / (EAT_END - LIFT);
       const portion = this.stats.maxHp * this.stats.bbqHealFrac * share;
       this.grillHealed += portion;
-      this.heal(portion, ctx, false);
       this.held.scaleX = artScale(2.2 * Math.max(0.25, 1 - (t - LIFT) / (EAT_END - LIFT)));
       if (Math.random() < dtMs / 120) ctx.fx.dust(this.x + RIG.mouth.x * this.scaleX, this.y + RIG.mouth.y * this.scaleY + 10, 1);
     } else {
@@ -1016,7 +1042,7 @@ export class Neighbor extends Phaser.GameObjects.Container {
       this.held.setTexture(YARD.sausage).setScale(artScale(2.2)).setVisible(true);
     }
     if (t >= EAT_END && this.grillHealed > 0) {
-      ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(this.grillHealed)));
+      this.healOverTime(this.grillHealed, ctx);
       ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 380 * this.scaleY, 'MMMM, LEKKER!', '#ffb02e', 24, true);
       this.grillHealed = 0;
     }
@@ -1099,7 +1125,6 @@ export class Neighbor extends Phaser.GameObjects.Container {
       const share = dtMs / PIZZA_EAT_MS / (EAT_END - LIFT);
       const portion = this.stats.maxHp * this.stats.pizzaSliceHealFrac * share;
       this.pizzaHealed += portion;
-      this.heal(portion, ctx, false);
       this.held.scaleX = artScale(2.4 * Math.max(0.25, 1 - (t - LIFT) / (EAT_END - LIFT)));
       if (Math.random() < dtMs / 120) ctx.fx.dust(this.x + RIG.mouth.x * this.scaleX, this.y + RIG.mouth.y * this.scaleY + 10, 1);
     } else {
@@ -1112,10 +1137,10 @@ export class Neighbor extends Phaser.GameObjects.Container {
     if (this.actionT >= 1) this.endPizzaSlice();
   }
 
-  /** The heal number for what he ate of this slice (the health itself was given bite by bite). */
+  /** What he ate of this slice heals him over the next few seconds. */
   private showPizzaHeal(ctx: BattleContext): void {
     if (this.pizzaHealed <= 0) return;
-    ctx.fx.healBurst(this.x - 30 * this.scaleX, this.y - 330 * this.scaleY, Math.max(1, Math.round(this.pizzaHealed)));
+    this.healOverTime(this.pizzaHealed, ctx);
     ctx.fx.floatText(this.x - 120 * this.scaleX, this.y - 380 * this.scaleY, Phaser.Utils.Array.GetRandom(PIZZA_WORDS), '#ffb02e', 24, true);
     this.pizzaHealed = 0;
   }
