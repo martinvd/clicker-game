@@ -27,6 +27,8 @@ export class GameState {
   kennelWear: number[] = [];
   readonly levels: UpgradeLevels = Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as UpgradeLevels;
 
+  /** Set once the player restarts: from then on nothing may write the old game back. */
+  private wiped = false;
   private cachedStats: ArmyStats = deriveStats(this.levels);
 
   get stats(): ArmyStats {
@@ -99,6 +101,7 @@ export class GameState {
   }
 
   save(): void {
+    if (this.wiped) return;
     const data: SaveData = {
       bones: this.bones,
       lifetimeBones: this.lifetimeBones,
@@ -135,6 +138,12 @@ export class GameState {
     } catch {
       // A corrupt save starts a fresh game.
     }
+  }
+
+  /** Wipe the save for good. Nothing is saved after this, so a reload starts a fresh game. */
+  wipe(): void {
+    this.wiped = true;
+    GameState.clearSave();
   }
 
   static clearSave(): void {
