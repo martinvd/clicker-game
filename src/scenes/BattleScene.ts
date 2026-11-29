@@ -88,7 +88,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     this.fx.onGroundImpact = (x, y, r) => this.garden.impact(x, y, r);
     this.street = new StreetLife(this, this);
     this.ensureBreedTextures(this.state.levels.breed);
-    for (let i = 0; i < this.state.stats.kennels; i++) this.addKennel(false);
+    this.syncKennels(false);
     this.spawnNeighbor();
     this.setupCamera();
     this.bindEvents();
@@ -300,11 +300,24 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
 
   // ---------- kennels and upgrades ----------
 
-  private addKennel(animated: boolean): void {
-    const slotIndex = KENNEL_SLOTS.findIndex((_, i) => !this.kennels.some((k) => k.slot === i));
-    const slot = KENNEL_SLOTS[slotIndex];
-    if (!slot) return;
+  /**
+   * Make the yard match what was bought: one kennel plus one per "Nieuw Hok" level.
+   * Builds every kennel that is missing, so the count on screen and on the card never drift apart.
+   */
+  private syncKennels(animated: boolean): void {
+    while (this.kennels.length < this.state.stats.kennels) {
+      if (!this.addKennel(animated)) break;
+    }
+  }
+
+  private addKennel(animated: boolean): boolean {
+    const free = (i: number) => i >= 0 && i < KENNEL_SLOTS.length && !this.kennels.some((k) => k.slot === i);
     const index = this.kennels.length;
+    // On load, put the kennel back on the slot it stood on; otherwise take the first free one.
+    const saved = animated ? -1 : (this.state.kennelSlots[index] ?? -1);
+    const slotIndex = free(saved) ? saved : KENNEL_SLOTS.findIndex((_, i) => free(i));
+    const slot = KENNEL_SLOTS[slotIndex];
+    if (!slot) return false;
     const wear = animated ? 0 : (this.state.kennelWear[index] ?? 0);
     const k = new Kennel(this, slot.x, slot.y, index, slotIndex, wear);
     k.setRepairCost((w) => this.state.repairCost(w));
@@ -316,6 +329,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
     });
     this.kennels.push(k);
     this.state.kennelWear[index] = wear;
+    this.state.kennelSlots[index] = slotIndex;
     if (animated) {
       sfx.hammer(slot.x, 4);
       k.playBuild(() => {
@@ -326,6 +340,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
         this.cameras.main.shake(160, 0.006);
       });
     }
+    return true;
   }
 
   /** The player clicked a worn kennel: fix it up if there are enough bones. */
@@ -362,7 +377,8 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
       color: 0xff8a2a,
     });
     if (last) this.time.delayedCall(8000, () => {
-      if (this.kennels.length === 0) this.addKennel(true);
+      // Bought a new one in the meantime? Then that was built already, along with this free one.
+      if (this.kennels.length === 0) this.syncKennels(true);
     });
   }
 
@@ -373,7 +389,7 @@ export class BattleScene extends Phaser.Scene implements BattleContext {
   private onUpgrade(id: UpgradeId, level: number): void {
     const color = UPGRADE_BY_ID[id].color;
     if (id === 'kennel') {
-      this.addKennel(true);
+      this.syncKennels(true);
       return;
     }
     if (id === 'breed') {
